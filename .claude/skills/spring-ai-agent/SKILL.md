@@ -1,0 +1,39 @@
+---
+name: spring-ai-agent
+description: Rules and verified behaviour of Spring AI Agent (org.springframework.experimental.ai, graph agents, checkpoints, interrupts, ModelGraphAgent, ChatClientAgent) in this project. Consult BEFORE writing or changing code that uses graphAgent, modelGraphAgent, ChatClientAgent, CheckpointFeature, CheckpointStore or interrupt, and when reviewing files under com.aisummarypodcast.agent.
+---
+
+# Spring AI Agent
+
+Experimental library, version 0.8.0, built on Spring AI 2.1.0, Spring Boot 4.2.0 and Jackson 3. Planned to merge into Spring AI 3.0 (May 2027). The API can change between 0.x releases: keep its use behind our own classes in `com.aisummarypodcast.agent`.
+
+Each rule below says how it was established: **verified** (a test in this repository asserts it), or **documented** (read in the library's README, DESIGN.md or sources, not yet tested here).
+
+## Setup
+
+- Artifacts on Maven Central, groupId `org.springframework.experimental.ai`: `spring-ai-agent` (core, graph agents, Kotlin DSL), `spring-ai-agent-checkpoint`, `spring-ai-agent-test` (test scope, `ScriptedChatModel`). Version in the `spring-ai-agent.version` property. **Verified** (resolves, brings Jackson 3 only).
+- There is no Spring Boot starter and no auto-configuration. The library creates no beans: build agents yourself. **Documented.**
+- Kotlin DSL entry points live in `org.springframework.ai.agent.graph`: `graphAgent<I, O> { }` (no model) and `modelGraphAgent<I, O>(chatModel or modelAccessor) { }`. **Verified** (`graphAgent`).
+
+## Graphs
+
+- `node<I, O>(name) { input -> output }` runs arbitrary Kotlin. Capture services in the lambda. Chain with `start then a then b then end`. **Verified.**
+- Conditional edges: `edge(from, to) { condition }`, tested in the order they were added. `transformingEdge` converts types. Edge conditions and transformers must be pure, because resume replays them. **Documented.**
+- Cycles are allowed up to 100 iterations per agent. Fork/join edges are not supported: use `parallel(...)`. **Documented.**
+- Do not use `AgentNodes.parallel` / `parallel(...)` where tracing or logging context matters: it does not propagate ThreadLocals. A parallel node is also atomic for checkpoints: it re-runs as a whole. **Documented.**
+
+## Checkpoints and resume
+
+- Persist checkpoints with `SqliteCheckpointStore` (table `agent_checkpoint`, one row per run). Never use the library's `InMemoryCheckpointStore` or `FileCheckpointStore` in the application: they do not fit the database-backed, restart-safe model. **Verified** (`SqliteCheckpointStoreTest`).
+- Enable `CheckpointFeature(store)` on the top-level agent only; a subagent with its own CheckpointFeature fails. **Documented.**
+- A snapshot is saved after every completed node and deleted when the run succeeds. A failed run keeps it. **Verified.**
+- Resume a failed run by calling `agent.result(input, sameRunIdentification)` on a freshly built agent. It continues after the last completed node; completed nodes do not run again. **Verified.**
+- The step that was running when the run failed runs again on resume. Every node must be idempotent. **Verified** (the failing node runs twice).
+- A failed run surfaces as `RunException`, which carries the `RunIdentification` (`getRunId()`). **Verified.**
+- Node outputs are stored in the snapshot as JSON through the injected Spring `JsonMapper`, so they must be Jackson-serializable. Kotlin data classes round-trip. Pass ids and small values between nodes, never entities: the data already lives in the database and snapshots stay small. **Verified** (data class round trip).
+
+## Model calls and cost recording
+
+- `modelGraphAgent` accepts any `ChatModel`, and a `ChatModel` wrapper sees every call, so `CachingChatModel` keeps recording `llm_call` rows. Build the agent per run, because the model is fixed when the agent is built. **Documented.**
+- Graph model nodes do not pass through a `ChatClient` advisor chain. Use `ChatClientAgent.of(chatClient, Type::class.java)` or a `ModelAccessor` wrapping a `ChatClient` when an advisor must run. **Documented.**
+- Reactor is still on the classpath through Spring AI; synchronous `result()` does not use the streaming path. **Documented.**

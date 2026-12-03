@@ -1,0 +1,60 @@
+# Tasks
+
+## 1. Foundation
+
+- [x] 1.1 Add `spring-ai-agent` and `spring-ai-agent-checkpoint` 0.8.0 to `pom.xml`, and `spring-ai-agent-test` in test scope. Verify the build compiles on Spring AI 2.1.0.
+- [x] 1.2 Add Flyway migration V89 creating `agent_checkpoint` (session id, run id, JSON state, `updated_at`, unique key on session id and run id).
+- [x] 1.3 Implement `SqliteCheckpointStore` (`save`, `getLatestSnapshot`, `delete`) with the Spring `JsonMapper`.
+- [x] 1.4 Test save, get and delete, and the JSON round trip of a `ResumeState`.
+
+## 2. Orchestration graph
+
+- [ ] 2.1 Define the node input and output value types (ids and small values, Jackson-serializable).
+- [ ] 2.2 Implement `EpisodeGraphAgent` with nodes aggregate, costGate, score, eligibility, dedup, research, compose and finalize, each calling the existing service.
+- [ ] 2.3 Add the conditional edge from costGate to end when the estimate is over budget.
+- [ ] 2.4 Implement the per-user `ModelAccessor` on `ChatClientFactory` and `CachingChatModel`, with attribution from run attributes.
+- [ ] 2.5 Keep scoring concurrency inside the score node. Do not use `AgentNodes.parallel`.
+- [ ] 2.6 Test the happy path with `ScriptedChatModel` or mocks, and test the cost-gate exit.
+- [ ] 2.7 Test that every LLM call of a graph run has an `llm_call` row with the episode id.
+
+## 3. Review as interrupt
+
+- [ ] 3.1 Add an interrupt after compose when review is required, setting the episode to `PENDING_REVIEW`.
+- [ ] 3.2 Resume with `resumeResult` on approval, then run text-to-speech.
+- [ ] 3.3 Test: pause, rebuild the agent, resume, and assert compose does not run again.
+
+## 4. Run selection
+
+- [ ] 4.1 Add the `orchestrator` flag to the run request and route `graph` to `EpisodeGraphAgent`.
+- [ ] 4.2 Accept the flag only for sandbox runs and reject it for every other run.
+- [ ] 4.3 Test the rejection for a non-sandbox run, the default path without the flag, and that a graph run does not publish.
+
+## 5. Measure orchestration
+
+- [ ] 5.1 Run the same window twice in the sandbox (runner, then graph). Compare `llm_call` cost, duration, script and lines of orchestration code.
+- [ ] 5.2 Crash test: kill the process during compose, resume, and count the repeated work.
+- [ ] 5.3 Record the results in `knowledge/` with `/kb-add`.
+
+## 6. Research as a model graph
+
+- [ ] 6.1 Implement the research step as a `modelGraphAgent` with Tavily as a tool in a `ToolCallLoop`, so the model chooses and refines queries.
+- [ ] 6.2 Add a call budget for the loop.
+- [ ] 6.3 Test the budget stop and the `llm_call` attribution of every loop call.
+
+## 7. Compose as a model graph
+
+- [ ] 7.1 Implement compose as a `modelGraphAgent`: compose node, validation node, and an edge back to compose on a speaker-tag failure, replacing `RoleTagValidationAdvisor` in the graph variant.
+- [ ] 7.2 Cap the validation loop.
+- [ ] 7.3 Add the optional tools: episode history search and extra research.
+- [ ] 7.4 Test the loop back on a speaker-tag failure and the cap.
+
+## 8. Score, dedup and recap as typed agents
+
+- [ ] 8.1 Implement score, dedup and recap as `ChatClientAgent` with typed output.
+- [ ] 8.2 Replace the prompt-mutating retry with a `ModelCallInterceptor` that still avoids a `CachingChatModel` replay.
+- [ ] 8.3 Test the typed outputs and the retry without a cache replay.
+
+## 9. Measure steps
+
+- [ ] 9.1 Run the graph with agent steps and the runner on the same window. Compare the `ScriptJudge` score, research sources, and cost and duration per stage.
+- [ ] 9.2 Record the results in `knowledge/` with `/kb-add`.
