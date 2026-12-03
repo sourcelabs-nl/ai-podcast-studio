@@ -17,9 +17,10 @@
 
 ## 3. Review as interrupt
 
-- [ ] 3.1 Add an interrupt after compose when review is required, setting the episode to `PENDING_REVIEW`.
-- [ ] 3.2 Resume with `resumeResult` on approval, then run text-to-speech.
-- [ ] 3.3 Test: pause, rebuild the agent, resume, and assert compose does not run again.
+- [x] 3.1 Add an interrupt after finalize when the podcast requires review, with the episode at `PENDING_REVIEW`.
+- [x] 3.2 Resume with `resumeResult` on the reviewer's decision: approved ends `GENERATED`, rejected ends `DISCARDED`. No audio, since a graph run is a sandbox run.
+- [x] 3.3 Test: pause, rebuild the agent, resume, and assert compose does not run again; the pause also survives in the SQLite store.
+- [x] 3.4 Reject experiment episodes in the regular approve and script-edit flow, and return a run resumed past the pause to `PENDING_REVIEW`.
 
 ## 4. Run selection
 

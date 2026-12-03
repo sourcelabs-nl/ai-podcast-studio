@@ -47,15 +47,27 @@ The graph agent SHALL apply the cost gate after aggregation. When the estimated 
 - **THEN** the run ends after the cost gate and no score, compose or finalize node runs
 
 ### Requirement: Graph run pauses for review
-When review is required, a graph run SHALL pause after compose with an interrupt. Approval SHALL resume the run and continue with text-to-speech. Resuming SHALL NOT compose again.
+When the podcast requires review, a graph run SHALL pause with an interrupt after finalize, with the episode at `PENDING_REVIEW` and its recap generated. The reviewer's decision SHALL resume the run: an approved episode ends `GENERATED` and a rejected one `DISCARDED`. Resuming SHALL NOT run any stage before the pause again. A graph run never generates audio, so the regular review flow SHALL reject an experiment episode.
 
 #### Scenario: Pause for review
 - **WHEN** a graph run finishes compose and the podcast requires review
 - **THEN** the run pauses, the episode is pending review and no audio is generated
 
-#### Scenario: Approve resumes without recomposing
+#### Scenario: Approval resumes without recomposing
 - **WHEN** a paused run is approved, even after the agent is rebuilt
-- **THEN** text-to-speech runs and compose does not run again
+- **THEN** the episode ends generated and compose does not run again
+
+#### Scenario: Rejection discards the episode
+- **WHEN** a paused run is rejected
+- **THEN** the episode is discarded
+
+#### Scenario: Regular review flow rejects an experiment episode
+- **WHEN** the approve or script-edit endpoint is called for an experiment episode
+- **THEN** the request is rejected and no audio is generated
+
+#### Scenario: A run resumed past the pause returns to review
+- **WHEN** a run fails after the pause and is resumed
+- **THEN** it reaches the pause again and the episode is pending review
 
 ### Requirement: Graph run records every LLM call
 Every LLM call in a graph run SHALL be recorded in `llm_call` with the episode attribution, and the provider-reported cost SHALL be kept. This SHALL hold for calls made by agent-shaped steps, including calls made inside a tool-calling loop.

@@ -287,14 +287,57 @@ class EpisodeService(
      * publication, its articles stay unconsumed and the schedule does not move. No evaluation run is
      * recorded: the graph spike compares orchestration, and its runs are not evaluation runs.
      *
+     * With [awaitingReview] the episode stops at `PENDING_REVIEW` instead, as a regular episode of a
+     * podcast that requires review does; the graph run pauses until [recordGraphSandboxReview].
+     *
      * NOT @Transactional, for the same reason as [finalizeSandboxEpisode].
      */
-    suspend fun finalizeGraphSandboxEpisode(episodeId: Long, podcast: Podcast, topicOrder: List<String>): Episode {
+    suspend fun finalizeGraphSandboxEpisode(
+        episodeId: Long,
+        podcast: Podcast,
+        topicOrder: List<String>,
+        awaitingReview: Boolean = false
+    ): Episode {
         val episode = episodeRepository.findByIdOrNull(episodeId)
             ?: throw IllegalStateException("Graph sandbox episode $episodeId no longer exists")
-        val generated = episodeRepository.save(asSandboxGenerated(episode))
-        log.info("[Pipeline] Graph sandbox episode {} composed for podcast '{}' ({})", episodeId, podcast.name, podcast.id)
-        return runEpilogue(generated, podcast, topicOrder)
+        val sandboxed = asSandboxGenerated(episode)
+        val finalized = episodeRepository.save(
+            if (awaitingReview) sandboxed.copy(status = EpisodeStatus.PENDING_REVIEW) else sandboxed
+        )
+        log.info("[Pipeline] Graph sandbox episode {} composed for podcast '{}' ({}), {}",
+            episodeId, podcast.name, podcast.id, finalized.status)
+        return runEpilogue(finalized, podcast, topicOrder)
+    }
+
+    /**
+     * Records the review of a graph sandbox episode. An approved one ends generated, like every
+     * other sandbox episode (`APPROVED` means audio is on its way, and a sandbox episode never gets
+     * audio); a rejected one is discarded. Transactional, so two concurrent reviews cannot both pass
+     * the status check.
+     */
+    @Transactional
+    fun recordGraphSandboxReview(episodeId: Long, approved: Boolean): Episode {
+        val episode = episodeRepository.findByIdOrNull(episodeId)
+            ?: throw IllegalStateException("Graph sandbox episode $episodeId no longer exists")
+        check(episode.status == EpisodeStatus.PENDING_REVIEW) {
+            "Graph sandbox episode $episodeId is ${episode.status}, not awaiting review"
+        }
+        val status = if (approved) EpisodeStatus.GENERATED else EpisodeStatus.DISCARDED
+        log.info("[Pipeline] Graph sandbox episode {} reviewed: {}", episodeId, status)
+        return episodeRepository.save(episode.copy(status = status))
+    }
+
+    /**
+     * Puts a graph sandbox episode back at `PENDING_REVIEW` when its run stops at the review pause,
+     * whichever way it got there: finalize already set the status on a first run, but a run resumed
+     * after a failure past the pause reaches it again with the episode reset to `GENERATING`.
+     */
+    fun markGraphSandboxAwaitingReview(episodeId: Long) {
+        val episode = episodeRepository.findByIdOrNull(episodeId)
+            ?: throw IllegalStateException("Graph sandbox episode $episodeId no longer exists")
+        if (episode.status != EpisodeStatus.PENDING_REVIEW) {
+            episodeRepository.save(episode.copy(status = EpisodeStatus.PENDING_REVIEW, pipelineStage = null))
+        }
     }
 
     /** A sandbox episode ends generated, never approved for publication. */
@@ -729,14 +772,26 @@ class EpisodeService(
         if (episode.status != EpisodeStatus.PENDING_REVIEW) {
             throw EpisodeStatusNotAllowedException("Episode is not in PENDING_REVIEW status")
         }
+        rejectExperiment(episode)
         val fresh = episodeRepository.findByIdOrNull(episode.id!!) ?: episode
         return episodeRepository.save(fresh.copy(scriptText = scriptText))
+    }
+
+    /**
+     * An experiment episode is never edited, sent to TTS or published through the review flow. A
+     * graph sandbox run awaiting review is resumed through its own runner instead.
+     */
+    private fun rejectExperiment(episode: Episode) {
+        if (episode.purpose == EpisodePurpose.EXPERIMENT) {
+            throw EpisodeStatusNotAllowedException("Episode ${episode.id} is an experiment and is not reviewed for audio")
+        }
     }
 
     fun approveAndGenerateAudio(episode: Episode, podcast: Podcast) {
         if (episode.status != EpisodeStatus.PENDING_REVIEW && episode.status != EpisodeStatus.FAILED) {
             throw EpisodeStatusNotAllowedException("Episode is not in PENDING_REVIEW or FAILED status")
         }
+        rejectExperiment(episode)
         val fresh = episodeRepository.findByIdOrNull(episode.id!!) ?: episode
         episodeRepository.save(fresh.copy(status = EpisodeStatus.APPROVED, errorMessage = null))
         log.info("Episode {} approved, triggering async TTS generation", episode.id)

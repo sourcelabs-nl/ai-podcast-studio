@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.ai.agent.AgentRunResult
+import org.springframework.ai.agent.InteractionRequiredException
 import org.springframework.ai.agent.RunException
 import org.springframework.ai.agent.graph.GraphAgent
 import tools.jackson.databind.json.JsonMapper
@@ -120,6 +121,47 @@ class EpisodeGraphRunnerTest {
 
         assertThrows<CancellationException> { runner.resume(podcast, EPISODE_ID) }
         verify(exactly = 0) { episodeService.failEpisode(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a run that pauses for review reports that it awaits review and is not failed`() = runTest {
+        val failed = episode(EpisodeStatus.FAILED)
+        every { episodeService.findById(EPISODE_ID) } returns failed
+        every { episodeService.resetForRetry(failed) } returns failed
+        every { agentFactory.build(any()) } returns agent
+        every { agent.result(any(), any()) } throws
+            InteractionRequiredException(ReviewRequest(EPISODE_ID), EpisodeGraphRunner.runIdentificationOf(EPISODE_ID), "review")
+
+        val result = runner.resume(podcast, EPISODE_ID)
+
+        assertEquals(GraphRunResult.AwaitingReview(EPISODE_ID), result)
+        verify(exactly = 0) { episodeService.failEpisode(any(), any(), any()) }
+        // A run resumed after a failure past the pause reaches it with the episode reset to
+        // GENERATING; it must land back at PENDING_REVIEW, or review() would reject it.
+        verify { episodeService.markGraphSandboxAwaitingReview(EPISODE_ID) }
+    }
+
+    @Test
+    fun `review resumes the paused run with the reviewer's decision`() = runTest {
+        every { episodeService.findById(EPISODE_ID) } returns episode(EpisodeStatus.PENDING_REVIEW)
+        every { agentFactory.build(any()) } returns agent
+        val output = GraphRunOutput(EPISODE_ID, GraphRunStatus.APPROVED)
+        every { agent.resumeResult(EpisodeGraphRunner.runIdentificationOf(EPISODE_ID), ReviewDecision(true)) } returns
+            mockk<AgentRunResult<GraphRunOutput>> { every { output() } returns output }
+
+        val result = runner.review(podcast, EPISODE_ID, approved = true)
+
+        assertEquals(GraphRunResult.Finished(output), result)
+    }
+
+    @Test
+    fun `review rejects an episode that is not awaiting review`() = runTest {
+        every { episodeService.findById(EPISODE_ID) } returns episode(EpisodeStatus.GENERATED)
+
+        val error = assertThrows<IllegalArgumentException> { runner.review(podcast, EPISODE_ID, approved = true) }
+
+        assertEquals("Episode $EPISODE_ID is GENERATED, not awaiting review", error.message)
+        verify(exactly = 0) { agentFactory.build(any()) }
     }
 
     private companion object {

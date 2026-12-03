@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.ai.agent.InteractionRequiredException
 import org.springframework.ai.agent.RunException
 import org.springframework.ai.agent.checkpoint.InMemoryCheckpointStore
 import java.time.Instant
@@ -65,7 +66,7 @@ class EpisodeGraphAgentFactoryTest {
         assertEquals(GraphRunOutput(EPISODE_ID, GraphRunStatus.COMPLETED), output)
         verify { episodeService.saveDedupResults(any(), dedupResult) }
         verify { episodeService.saveComposeResult(any(), composeResult) }
-        coVerify { episodeService.finalizeGraphSandboxEpisode(EPISODE_ID, podcast, listOf("Topic A")) }
+        coVerify { episodeService.finalizeGraphSandboxEpisode(EPISODE_ID, podcast, listOf("Topic A"), false) }
         verify(exactly = 0) { episodeService.deleteGeneratingEpisode(any()) }
     }
 
@@ -114,6 +115,45 @@ class EpisodeGraphAgentFactoryTest {
         factory.build(context).result(GraphRunInput(EPISODE_ID), run)
 
         coVerify { llmPipeline.dedup(listOf(article, second), podcast, runConfig, EPISODE_ID) }
+    }
+
+    @Test
+    fun `a podcast that requires review pauses after finalize and an approval resumes without composing again`() {
+        every { podcast.requireReview } returns true
+
+        val pause = assertThrows<InteractionRequiredException> { factory.build(context).result(GraphRunInput(EPISODE_ID), run) }
+        assertEquals(ReviewRequest(EPISODE_ID), pause.payload)
+        coVerify { episodeService.finalizeGraphSandboxEpisode(EPISODE_ID, podcast, listOf("Topic A"), true) }
+
+        // A fresh agent stands in for an application restart between the pause and the review.
+        val output = factory.build(context).resumeResult(run, ReviewDecision(approved = true)).output()
+
+        assertEquals(GraphRunOutput(EPISODE_ID, GraphRunStatus.APPROVED), output)
+        verify { episodeService.recordGraphSandboxReview(EPISODE_ID, true) }
+        coVerify(exactly = 1) { llmPipeline.compose(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { episodeService.finalizeGraphSandboxEpisode(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a rejected review discards the episode`() {
+        every { podcast.requireReview } returns true
+        assertThrows<InteractionRequiredException> { factory.build(context).result(GraphRunInput(EPISODE_ID), run) }
+
+        val output = factory.build(context).resumeResult(run, ReviewDecision(approved = false)).output()
+
+        assertEquals(GraphRunOutput(EPISODE_ID, GraphRunStatus.DISCARDED), output)
+        verify { episodeService.recordGraphSandboxReview(EPISODE_ID, false) }
+    }
+
+    @Test
+    fun `a podcast without review completes without pausing`() {
+        every { podcast.requireReview } returns false
+
+        val output = factory.build(context).result(GraphRunInput(EPISODE_ID), run).output()
+
+        assertEquals(GraphRunStatus.COMPLETED, output.status)
+        coVerify { episodeService.finalizeGraphSandboxEpisode(EPISODE_ID, podcast, listOf("Topic A"), false) }
+        verify(exactly = 0) { episodeService.recordGraphSandboxReview(any(), any()) }
     }
 
     private companion object {

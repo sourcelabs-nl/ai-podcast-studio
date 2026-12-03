@@ -818,6 +818,79 @@ class EpisodeServiceTest {
         assertThrows<IllegalStateException> { episodeService.finalizeGraphSandboxEpisode(5L, podcast, emptyList()) }
     }
 
+    @Test
+    fun `a graph sandbox episode awaiting review stops at pending review with its recap`() = runTest {
+        val composed = Episode(
+            id = 5L, podcastId = "p1", generatedAt = "now", scriptText = "Script",
+            status = EpisodeStatus.GENERATING, purpose = EpisodePurpose.EXPERIMENT
+        )
+        every { episodeRepository.findById(5L) } returns Optional.of(composed)
+        every { episodeRepository.save(any()) } answers { firstArg() }
+        setupRecapMocks(podcast)
+
+        val episode = episodeService.finalizeGraphSandboxEpisode(5L, podcast, listOf("Topic A"), awaitingReview = true)
+
+        assertEquals(EpisodeStatus.PENDING_REVIEW, episode.status)
+        assertEquals(false, episode.publishApproved)
+        assertEquals("Recap text.", episode.recap)
+        coVerify(exactly = 0) { ttsPipeline.generateForExistingEpisode(any(), any()) }
+    }
+
+    @Test
+    fun `a graph sandbox review ends the episode generated when approved and discarded when rejected`() {
+        val pending = Episode(id = 5L, podcastId = "p1", generatedAt = "now", scriptText = "Script", status = EpisodeStatus.PENDING_REVIEW)
+        every { episodeRepository.findById(5L) } returns Optional.of(pending)
+        every { episodeRepository.save(any()) } answers { firstArg() }
+
+        assertEquals(EpisodeStatus.GENERATED, episodeService.recordGraphSandboxReview(5L, approved = true).status)
+        assertEquals(EpisodeStatus.DISCARDED, episodeService.recordGraphSandboxReview(5L, approved = false).status)
+        coVerify(exactly = 0) { ttsPipeline.generateForExistingEpisode(any(), any()) }
+    }
+
+    @Test
+    fun `a graph sandbox review is rejected for an episode not awaiting review`() {
+        val generated = Episode(id = 5L, podcastId = "p1", generatedAt = "now", scriptText = "Script", status = EpisodeStatus.GENERATED)
+        every { episodeRepository.findById(5L) } returns Optional.of(generated)
+
+        assertThrows<IllegalStateException> { episodeService.recordGraphSandboxReview(5L, approved = true) }
+        verify(exactly = 0) { episodeRepository.save(any()) }
+    }
+
+    @Test
+    fun `a graph sandbox run stopping at the review pause puts its episode back at pending review`() {
+        val reset = Episode(id = 5L, podcastId = "p1", generatedAt = "now", scriptText = "Script", status = EpisodeStatus.GENERATING)
+        every { episodeRepository.findById(5L) } returns Optional.of(reset)
+        every { episodeRepository.save(any()) } answers { firstArg() }
+
+        episodeService.markGraphSandboxAwaitingReview(5L)
+
+        verify { episodeRepository.save(match { it.status == EpisodeStatus.PENDING_REVIEW }) }
+    }
+
+    @Test
+    fun `an experiment episode awaiting review cannot be approved into audio or have its script edited`() {
+        val experiment = Episode(
+            id = 5L, podcastId = "p1", generatedAt = "now", scriptText = "Script",
+            status = EpisodeStatus.PENDING_REVIEW, purpose = EpisodePurpose.EXPERIMENT
+        )
+
+        assertThrows<EpisodeStatusNotAllowedException> { episodeService.approveAndGenerateAudio(experiment, podcast) }
+        assertThrows<EpisodeStatusNotAllowedException> { episodeService.updateScript(experiment, "Edited") }
+        verify(exactly = 0) { episodeRepository.save(any()) }
+        verify(exactly = 0) { audioGenerationService.generateAudioAsync(any(), any()) }
+    }
+
+    @Test
+    fun `a failed experiment episode cannot be approved into audio`() {
+        val experiment = Episode(
+            id = 5L, podcastId = "p1", generatedAt = "now", scriptText = "Script",
+            status = EpisodeStatus.FAILED, purpose = EpisodePurpose.EXPERIMENT
+        )
+
+        assertThrows<EpisodeStatusNotAllowedException> { episodeService.approveAndGenerateAudio(experiment, podcast) }
+        verify(exactly = 0) { audioGenerationService.generateAudioAsync(any(), any()) }
+    }
+
     // --- hasActiveEpisode tests ---
 
     @Test

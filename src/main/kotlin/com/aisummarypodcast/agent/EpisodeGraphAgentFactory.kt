@@ -15,7 +15,8 @@ import org.springframework.ai.agent.graph.graphAgent
 import org.springframework.stereotype.Component
 
 /**
- * Builds the graph that orchestrates one episode run: select, dedup, compose, finalize. It is the
+ * Builds the graph that orchestrates one episode run: select, dedup, compose, finalize, and for a
+ * podcast that requires review, a pause for the reviewer. It is the
  * Spring AI Agent counterpart of [com.aisummarypodcast.podcast.PipelineRunner]'s regular path, and
  * calls the same stage implementations in [LlmPipeline] and [EpisodeService].
  *
@@ -23,6 +24,10 @@ import org.springframework.stereotype.Component
  * each node, so a run that fails resumes after the last completed stage. A node that runs again on
  * resume must therefore be idempotent: scoring skips scored articles, dedup links are inserted with
  * insert-or-ignore, and compose overwrites the script.
+ *
+ * The review pause is an interrupt: the run ends with the episode at `PENDING_REVIEW` and its
+ * checkpoint kept, and the reviewer's [ReviewDecision] resumes it after finalize, so nothing before
+ * the pause runs again.
  *
  * Stages are suspend functions and graph nodes are not, so each node blocks on its stage. The
  * caller runs the agent on an I/O thread.
@@ -74,9 +79,19 @@ class EpisodeGraphAgentFactory(
             ComposedEpisode(deduped.episodeId, result.topicOrder)
         }
 
-        val finalize = node<ComposedEpisode, GraphRunOutput>("finalize") { composed ->
-            runBlocking { episodeService.finalizeGraphSandboxEpisode(composed.episodeId, context.podcast, composed.topicOrder) }
-            GraphRunOutput(composed.episodeId, GraphRunStatus.COMPLETED)
+        val finalize = node<ComposedEpisode, FinalizedEpisode>("finalize") { composed ->
+            val awaitingReview = context.podcast.requireReview
+            runBlocking {
+                episodeService.finalizeGraphSandboxEpisode(composed.episodeId, context.podcast, composed.topicOrder, awaitingReview)
+            }
+            FinalizedEpisode(composed.episodeId, awaitingReview)
+        }
+
+        val review = interrupt<FinalizedEpisode, ReviewDecision>("review") { ReviewRequest(it.episodeId) }
+
+        val recordReview = node<ReviewDecision, GraphRunOutput>("record-review") { decision ->
+            episodeService.recordGraphSandboxReview(context.episodeId, decision.approved)
+            GraphRunOutput(context.episodeId, if (decision.approved) GraphRunStatus.APPROVED else GraphRunStatus.DISCARDED)
         }
 
         val nothingToCompose = node<Long, GraphRunOutput>("nothing-to-compose") { episodeId ->
@@ -89,7 +104,10 @@ class EpisodeGraphAgentFactory(
         edge(select, dedup)
         transformingEdge(dedup, nothingToCompose, { !it.hasArticles }) { it.episodeId }
         edge(dedup, compose)
-        compose then finalize then end
+        compose then finalize
+        transformingEdge(finalize, end, { !it.awaitingReview }) { GraphRunOutput(it.episodeId, GraphRunStatus.COMPLETED) }
+        edge(finalize, review)
+        review then recordReview then end
         nothingToCompose then end
     }
 

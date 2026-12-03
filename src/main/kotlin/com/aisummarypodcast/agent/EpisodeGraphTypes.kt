@@ -32,7 +32,16 @@ data class DedupedEpisode(val episodeId: Long, val hasArticles: Boolean)
 /** The compose result is saved on the episode; only the topic order travels on to finalize. */
 data class ComposedEpisode(val episodeId: Long, val topicOrder: List<String>)
 
-enum class GraphRunStatus { COMPLETED, NOTHING_TO_COMPOSE }
+/** The episode is finalized; with [awaitingReview] the run pauses for a reviewer next. */
+data class FinalizedEpisode(val episodeId: Long, val awaitingReview: Boolean)
+
+/** What the paused run hands the reviewer. */
+data class ReviewRequest(val episodeId: Long)
+
+/** The reviewer's answer, which resumes a paused run. */
+data class ReviewDecision(val approved: Boolean)
+
+enum class GraphRunStatus { COMPLETED, NOTHING_TO_COMPOSE, APPROVED, DISCARDED }
 
 data class GraphRunOutput(val episodeId: Long, val status: GraphRunStatus)
 
@@ -40,4 +49,7 @@ data class GraphRunOutput(val episodeId: Long, val status: GraphRunStatus)
 sealed interface GraphRunResult {
     data class Finished(val output: GraphRunOutput) : GraphRunResult
     data class Failed(val episodeId: Long, val errorMessage: String?) : GraphRunResult
+
+    /** The run paused after finalize; [EpisodeGraphRunner.review] resumes it. */
+    data class AwaitingReview(val episodeId: Long) : GraphRunResult
 }

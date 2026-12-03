@@ -13,8 +13,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
+import org.springframework.ai.agent.AgentRunResult
+import org.springframework.ai.agent.InteractionRequiredException
 import org.springframework.ai.agent.RunException
 import org.springframework.ai.agent.RunIdentification
+import org.springframework.ai.agent.graph.GraphAgent
 import org.springframework.stereotype.Service
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
@@ -42,7 +45,8 @@ class EpisodeGraphRunner(
         val config = RunConfig.resolve(appProperties, podcast, overrides)
         val episode = episodeService.createGeneratingEpisode(podcast, window, updateLastGenerated = false)
         episodeService.recordRun(episode.id!!, EpisodePurpose.EXPERIMENT, jsonMapper.writeValueAsString(config))
-        return execute(EpisodeGraphContext(podcast, episode.id, window, config), episode)
+        val context = EpisodeGraphContext(podcast, episode.id, window, config)
+        return execute(context, episode) { it.result(GraphRunInput(episode.id), runIdentificationOf(episode.id)) }
     }
 
     /** Resumes a failed graph run after its last completed stage. */
@@ -51,17 +55,34 @@ class EpisodeGraphRunner(
             ?: throw IllegalArgumentException("Episode $episodeId does not exist")
         require(episode.status == EpisodeStatus.FAILED) { "Only a failed graph run resumes, episode $episodeId is ${episode.status}" }
         val context = EpisodeGraphContext(podcast, episodeId, windowOf(episode), runConfigOf(episode))
-        return execute(context, episodeService.resetForRetry(episode))
+        return execute(context, episodeService.resetForRetry(episode)) {
+            it.result(GraphRunInput(episodeId), runIdentificationOf(episodeId))
+        }
     }
 
-    private suspend fun execute(context: EpisodeGraphContext, episode: Episode): GraphRunResult =
+    /** Resumes a run paused for review with the reviewer's decision. Nothing before the pause runs again. */
+    suspend fun review(podcast: Podcast, episodeId: Long, approved: Boolean): GraphRunResult {
+        val episode = episodeService.findById(episodeId)
+            ?: throw IllegalArgumentException("Episode $episodeId does not exist")
+        require(episode.status == EpisodeStatus.PENDING_REVIEW) { "Episode $episodeId is ${episode.status}, not awaiting review" }
+        val context = EpisodeGraphContext(podcast, episodeId, windowOf(episode), runConfigOf(episode))
+        return execute(context, episode) { it.resumeResult(runIdentificationOf(episodeId), ReviewDecision(approved)) }
+    }
+
+    private suspend fun execute(
+        context: EpisodeGraphContext,
+        episode: Episode,
+        call: (GraphAgent<GraphRunInput, GraphRunOutput>) -> AgentRunResult<GraphRunOutput>
+    ): GraphRunResult =
         try {
-            val output = withContext(Dispatchers.IO) {
-                agentFactory.build(context).result(GraphRunInput(context.episodeId), runIdentificationOf(context.episodeId)).output()
-            }
+            val output = withContext(Dispatchers.IO) { call(agentFactory.build(context)).output() }
             GraphRunResult.Finished(output)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: InteractionRequiredException) {
+            log.info("[Graph] Run for episode {} paused for review", context.episodeId)
+            episodeService.markGraphSandboxAwaitingReview(context.episodeId)
+            GraphRunResult.AwaitingReview(context.episodeId)
         } catch (e: RunException) {
             // A cancelled stage reaches us wrapped. The run did not fail: it keeps its episode as
             // generating and its checkpoint, so it can still resume.

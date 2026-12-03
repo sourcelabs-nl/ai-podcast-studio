@@ -38,6 +38,16 @@ Each rule below says how it was established: **verified** (a test in this reposi
 - Identify a run by its episode (`RunIdentification("episode-graph", "episode-<id>")`), so resuming needs no extra stored run id. **Verified.**
 - Node outputs are stored in the snapshot as JSON through the injected Spring `JsonMapper`, so they must be Jackson-serializable. Kotlin data classes round-trip. Pass ids and small values between nodes, never entities: the data already lives in the database and snapshots stay small. **Verified** (data class round trip).
 
+## Human in the loop
+
+- `interrupt<T, R>(name) { payload }` pauses the run. A synchronous `result()` throws `InteractionRequiredException` directly, not wrapped in `RunException`; its `payload` is what the lambda returned. Catch it before `RunException` and report the run as paused, never as failed. **Verified** (`EpisodeGraphAgentFactoryTest`, `EpisodeGraphRunnerTest`).
+- Resume with `agent.resumeResult(runIdentification, answer)` on a freshly built agent. The answer, of type `R`, becomes the interrupt node's output. Nodes before the pause do not run again. **Verified.**
+- A paused run keeps its checkpoint in SQLite and survives a restart; the checkpoint is removed when the resumed run completes. **Verified** (`SqliteCheckpointStoreTest`).
+- The interrupt's output type is the answer, so the value that went into the interrupt is gone afterwards. Read what the next nodes need from the database or from the captured run context, not from the interrupt. **Verified** (`record-review` reads the episode id from the context).
+- An interrupt cannot be the first node: resume needs a checkpoint from at least one completed node. **Documented.**
+- Keep the episode status and the run state in step. The node before the interrupt sets `PENDING_REVIEW`, the review path accepts only that status, and the runner sets `PENDING_REVIEW` again on every pause: a run resumed after a failure past the pause reaches the interrupt again with the episode reset to `GENERATING`. **Verified** (`EpisodeGraphRunnerTest`).
+- A graph episode parked at a status the regular flow also uses is exposed to the regular endpoints. `PENDING_REVIEW` let the review API approve a sandbox episode into TTS; guard those endpoints on the episode's purpose. **Verified** (`EpisodeServiceTest`, experiment rejection).
+
 ## Model calls and cost recording
 
 - `modelGraphAgent` accepts any `ChatModel`, and a `ChatModel` wrapper sees every call, so `CachingChatModel` keeps recording `llm_call` rows. Build the agent per run, because the model is fixed when the agent is built. **Documented.**
