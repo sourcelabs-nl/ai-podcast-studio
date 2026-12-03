@@ -11,6 +11,7 @@ import com.aisummarypodcast.store.PodcastStyle
 import com.aisummarypodcast.store.TtsProviderType
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -104,5 +105,18 @@ class TaggedScriptComposerTest {
         }
 
         assertTrue(error.message.orEmpty().contains("Allowed roles: <host>, <cohost>"), error.message)
+    }
+
+    @Test
+    fun `a plugged-in script generator replaces the advisor-validated call`() = runBlocking {
+        val script = "<interviewer>Hi</interviewer><expert>Hello</expert>"
+        val generator = TaggedScriptGenerator { GeneratedScript(script, TokenUsage(10, 20)) }
+        val base = request("interview", setOf("interviewer", "expert"), PodcastStyle.INTERVIEW)
+
+        val result = composer.compose(base.copy(context = ComposeContext(scriptGenerator = generator)))
+
+        assertEquals(script, result.script)
+        assertEquals(20, result.usage.outputTokens)
+        verify(exactly = 0) { chatClientFactory.createForModel(any(), any(), any(), any()) }
     }
 }

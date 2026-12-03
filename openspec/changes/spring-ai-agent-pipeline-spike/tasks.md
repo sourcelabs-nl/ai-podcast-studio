@@ -45,10 +45,11 @@
 
 ## 7. Compose as a model graph
 
-- [ ] 7.1 Implement compose as a `modelGraphAgent`: compose node, validation node, and an edge back to compose on a speaker-tag failure, replacing `RoleTagValidationAdvisor` in the graph variant.
-- [ ] 7.2 Cap the validation loop.
-- [ ] 7.3 Add the optional tools: episode history search and extra research.
-- [ ] 7.4 Test the loop back on a speaker-tag failure and the cap.
+- [x] 7.1 Implement compose as a `modelGraphAgent`: compose node, validation node, and an edge back to compose on a speaker-tag failure, replacing `RoleTagValidationAdvisor` in the graph variant.
+- [x] 7.2 Cap the validation loop: two corrections after the first attempt, shared with the advisor through `MAX_RETRIES`.
+- [x] 7.3 Decided against the optional tools: compose already receives the history and research in its prompt, and a tool round would bring back the second compose round the pre-compose research removed.
+- [x] 7.4 Test the loop back on a speaker-tag failure and the cap.
+- [ ] 7.5 Live run of the compose agent; compare script, attempts, cost and duration with the regular compose.
 
 ## 8. Score, dedup and recap as typed agents
 

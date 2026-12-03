@@ -95,3 +95,13 @@ A graph run with web research enabled SHALL gather its sources with a tool-calli
 - **WHEN** the graph run is cancelled while a search is in flight
 - **THEN** the search is interrupted, the run ends as cancelled and the episode is not marked failed
 
+### Requirement: Graph run composes with a validation loop
+A graph run SHALL compose a speaker-tagged script with a model graph that writes the script, validates its speaker tags with the same checks as the regular compose, and on a problem sends the correction after the rejected script and writes again. It SHALL make at most three attempts and then fail with the same error as the regular compose. The usage of every attempt SHALL count toward the episode. The first attempt SHALL send the same prompt and options as the regular compose.
+
+#### Scenario: Untagged script is corrected
+- **WHEN** the first script has no speaker tags and the second is valid
+- **THEN** the second call carries the rejected script and the correction, and the valid script is returned with the usage of both calls
+
+#### Scenario: Script stays invalid
+- **WHEN** three scripts in a row fail validation
+- **THEN** the compose fails with "Compose LLM repeatedly ..." after 3 attempts

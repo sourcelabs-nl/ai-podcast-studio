@@ -59,6 +59,11 @@ Each rule below says how it was established: **verified** (a test in this reposi
 - Run a tool loop on an uncached model (`useCache = false`). `CachingChatModel` never caches a tool-call response, so a replay returns only the final answer and the tools never run. **Documented** (cache key and tool-call rule in `CachingChatModel`).
 - Spring AI turns a tool's exception into a text result for the model. Catch failures in the tool and return a short instruction; rethrow only an interrupt. **Documented.**
 
+- A validate-and-retry loop is a graph: `write -> validate`, then `transformingEdge(validate, end, ok)`, `transformingEdge(validate, write, attempt < max) { correction }`, and a fallback edge to a node that throws. Carry the attempt number in the node types. `ctx.call(UserMessage(text))` appends the message and the reply to the conversation, so a correction automatically follows the rejected answer. **Verified** (`AgentScriptGeneratorTest`).
+- A model node's `ctx.call()` returns only the `AssistantMessage`. Collect the `ChatResponse`s in the `ModelAccessor` when the step needs usage or reported cost per call. **Verified.**
+- Without `instructions(...)` the agent sends no system message, so a first call of `[UserMessage(prompt)]` with the same options has the same LLM cache key as the regular `ChatClient` call. **Verified** (prompt asserted in the test).
+- A node's exception reaches the caller as `RunException`. Rethrow its cause so the caller sees the stage's own failure message. **Verified.**
+
 ## Cancellation
 
 - Agent runs block their thread. `withContext(Dispatchers.IO)` around `result()` never interrupts it, and `runBlocking` inside a node starts a Job that is not a child of the caller. Run the agent in `runInterruptible(Dispatchers.IO)`: cancelling the coroutine interrupts the thread, the node's `runBlocking` cancels its body, and the interrupt arrives wrapped in `RunException`. **Verified** (`EpisodeGraphRunnerTest`, `AgentWebResearchTest`).

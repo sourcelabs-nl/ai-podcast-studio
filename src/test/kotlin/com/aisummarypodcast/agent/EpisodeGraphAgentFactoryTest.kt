@@ -31,12 +31,13 @@ class EpisodeGraphAgentFactoryTest {
 
     private val llmPipeline = mockk<LlmPipeline>()
     private val agentWebResearch = mockk<AgentWebResearch>()
+    private val agentScriptGenerator = mockk<AgentScriptGenerator>()
     private val episodeService = mockk<EpisodeService>(relaxed = true)
     private val windowResolver = mockk<EpisodeWindowResolver>()
     private val articleRepository = mockk<ArticleRepository>()
     // The in-memory store keeps this test free of a database; the application uses SqliteCheckpointStore.
     private val checkpointStore = InMemoryCheckpointStore()
-    private val factory = EpisodeGraphAgentFactory(llmPipeline, agentWebResearch, episodeService, windowResolver, articleRepository, checkpointStore)
+    private val factory = EpisodeGraphAgentFactory(llmPipeline, agentWebResearch, agentScriptGenerator, episodeService, windowResolver, articleRepository, checkpointStore)
 
     private val podcast = mockk<Podcast>(relaxed = true)
     private val runConfig = mockk<RunConfig>()
@@ -57,7 +58,7 @@ class EpisodeGraphAgentFactoryTest {
             LinkedArticlesResult(listOf(article), listOf("Topic A"), mapOf(11L to "Topic A"))
         coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID) } returns listOf(article)
         coEvery { llmPipeline.dedup(listOf(article), podcast, runConfig, EPISODE_ID) } returns dedupResult
-        coEvery { llmPipeline.compose(any(), podcast, match { it.webResearch === agentWebResearch }, any()) } returns composeResult
+        coEvery { llmPipeline.compose(any(), podcast, match { it.webResearch === agentWebResearch && it.scriptGenerator === agentScriptGenerator }, any()) } returns composeResult
     }
 
     @Test

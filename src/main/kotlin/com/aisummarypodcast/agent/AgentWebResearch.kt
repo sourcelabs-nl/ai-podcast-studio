@@ -59,7 +59,7 @@ class AgentWebResearch(
         val options = OpenAiChatOptions.builder().model(model.model).temperature(0.3).withRoutingAndReasoning(model).build()
         // One model call per search plus the final answer, and one more for a model that overruns.
         val maxCalls = request.queryCap + 2
-        return ModelGraphAgent.builder(ToolCallLoop.create(), BudgetedModelAccessor(chatModel, options, maxCalls))
+        return ModelGraphAgent.builder(ToolCallLoop.create(), BudgetedModelAccessor(chatModel, options, maxCalls, "Research agent"))
             .tools(tool)
             .instructions(INSTRUCTIONS.format(request.queryCap))
             .build()

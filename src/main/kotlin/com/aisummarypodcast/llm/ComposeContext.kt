@@ -66,7 +66,9 @@ data class ComposeContext(
     val research: PreComposeResearch = PreComposeResearch.NONE,
     val runConfig: RunConfig? = null,
     /** Replaces the planned web search when set; only the graph sandbox sets it. */
-    val webResearch: WebResearch? = null
+    val webResearch: WebResearch? = null,
+    /** Replaces the advisor-validated compose call when set; only the graph sandbox sets it. */
+    val scriptGenerator: TaggedScriptGenerator? = null
 ) {
     val bypassLlmCache: Boolean get() = runConfig?.bypassLlmCache ?: false
 }
