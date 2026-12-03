@@ -44,7 +44,43 @@ class EpisodeGraphAgentFactory(
     private val checkpointStore: CheckpointStore
 ) {
 
-    fun build(context: EpisodeGraphContext): GraphAgent<GraphRunInput, GraphRunOutput> = graphAgent {
+    fun build(context: EpisodeGraphContext): GraphAgent<GraphRunInput, GraphRunOutput> =
+        context.sourceEpisodeId?.let { buildFromSource(context, it) } ?: buildFullRun(context)
+
+    /**
+     * Recomposes [sourceEpisodeId]'s article set with the agent steps, and finalizes the episode the
+     * way a regular experiment run does, so the two compare on the same articles and the same
+     * bookkeeping. One node: there is no earlier stage to resume after.
+     */
+    private fun buildFromSource(context: EpisodeGraphContext, sourceEpisodeId: Long): GraphAgent<GraphRunInput, GraphRunOutput> = graphAgent {
+        enable(CheckpointFeature(checkpointStore))
+
+        val recompose = node<GraphRunInput, GraphRunOutput>("recompose-source") { input ->
+            val linked = episodeService.findLinkedArticlesAndTopics(sourceEpisodeId)
+            runBlocking {
+                val result = llmPipeline.recompose(
+                    linked.articles,
+                    context.podcast,
+                    ComposeContext(
+                        followUpAnnotations = linked.followUpAnnotations,
+                        topicLabels = linked.topicLabels,
+                        articleTopics = linked.articleTopics,
+                        episodeDate = episodeWindowResolver.episodeDateOf(context.podcast, context.window),
+                        episodeId = input.episodeId,
+                        runConfig = context.runConfig,
+                        webResearch = agentWebResearch,
+                        scriptGenerator = agentScriptGenerator
+                    )
+                ).copy(articleTopics = linked.articleTopics)
+                episodeService.finalizeSandboxEpisode(context.podcast, result, currentEpisode(input.episodeId))
+            }
+            GraphRunOutput(input.episodeId, GraphRunStatus.COMPLETED)
+        }
+
+        start then recompose then end
+    }
+
+    private fun buildFullRun(context: EpisodeGraphContext): GraphAgent<GraphRunInput, GraphRunOutput> = graphAgent {
         enable(CheckpointFeature(checkpointStore))
 
         val select = node<GraphRunInput, SelectedArticles>("select") { input ->

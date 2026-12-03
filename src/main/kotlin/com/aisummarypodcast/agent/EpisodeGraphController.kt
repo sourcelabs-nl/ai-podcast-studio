@@ -28,6 +28,18 @@ class EpisodeGraphController(
         return ResponseEntity.accepted().body(episodeGraphRunner.startInBackground(podcast).toResponse())
     }
 
+    /** Starts a graph run that recomposes [episodeId]'s article set, as an experiment run does. */
+    @PostMapping("/from-episode/{episodeId}")
+    fun startFromEpisode(
+        @PathVariable userId: String,
+        @PathVariable podcastId: String,
+        @PathVariable episodeId: Long
+    ): ResponseEntity<Any> {
+        val podcast = podcastAccess.podcast(userId, podcastId)
+        val source = podcastAccess.episode(userId, podcastId, episodeId)
+        return ResponseEntity.accepted().body(episodeGraphRunner.startFromEpisodeInBackground(podcast, source).toResponse())
+    }
+
     /** Resumes a failed graph run after its last completed stage; 409 for any other episode. */
     @PostMapping("/{episodeId}/resume")
     fun resume(

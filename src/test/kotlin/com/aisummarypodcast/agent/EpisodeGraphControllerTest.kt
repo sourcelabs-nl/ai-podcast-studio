@@ -70,6 +70,14 @@ class EpisodeGraphControllerTest {
     }
 
     @Test
+    fun `starting a graph run on a source episode passes that episode and returns 202`() {
+        every { episodeGraphRunner.startFromEpisodeInBackground(podcast, episode, null) } returns episode
+
+        mockMvc.perform(post("$base/from-episode/7")).andExpect(status().isAccepted)
+        verify { episodeGraphRunner.startFromEpisodeInBackground(podcast, episode, null) }
+    }
+
+    @Test
     fun `resuming a graph run returns 202`() {
         every { episodeGraphRunner.resumeInBackground(podcast, episode) } returns episode
 

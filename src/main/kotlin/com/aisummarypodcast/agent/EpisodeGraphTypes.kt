@@ -15,7 +15,9 @@ data class EpisodeGraphContext(
     val podcast: Podcast,
     val episodeId: Long,
     val window: EpisodeWindow,
-    val runConfig: RunConfig
+    val runConfig: RunConfig,
+    /** Set for a run that recomposes this episode's article set, as an experiment run does. */
+    val sourceEpisodeId: Long? = null
 )
 
 /*

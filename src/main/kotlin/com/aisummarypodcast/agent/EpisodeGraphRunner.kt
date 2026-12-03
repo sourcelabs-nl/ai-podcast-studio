@@ -7,6 +7,7 @@ import com.aisummarypodcast.podcast.EpisodeService
 import com.aisummarypodcast.podcast.EpisodeStatusNotAllowedException
 import com.aisummarypodcast.podcast.EpisodeWindow
 import com.aisummarypodcast.podcast.EpisodeWindowResolver
+import com.aisummarypodcast.podcast.ExperimentRunIdentity
 import com.aisummarypodcast.store.Episode
 import com.aisummarypodcast.store.EpisodePurpose
 import com.aisummarypodcast.store.EpisodeStatus
@@ -27,6 +28,7 @@ import org.springframework.ai.agent.checkpoint.CheckpointStore
 import org.springframework.stereotype.Service
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -68,6 +70,15 @@ class EpisodeGraphRunner(
     fun startInBackground(podcast: Podcast, overrides: RunOverrides? = null): Episode =
         prepareStart(podcast, episodeWindowResolver.resolveForNow(podcast), overrides).also(::launch).episode
 
+    /**
+     * Starts a graph run that recomposes [source]'s article set, as a regular experiment run does,
+     * so the two compare on the same articles. Its episode is an experiment episode of [source],
+     * listed by the experiments endpoint. Like an experiment run it bypasses the LLM cache unless
+     * [overrides] says otherwise.
+     */
+    fun startFromEpisodeInBackground(podcast: Podcast, source: Episode, overrides: RunOverrides? = null): Episode =
+        prepareFromEpisode(podcast, source, overrides).also(::launch).episode
+
     fun resumeInBackground(podcast: Podcast, episode: Episode): Episode =
         prepareResume(podcast, episode).also(::launch).episode
 
@@ -87,7 +98,28 @@ class EpisodeGraphRunner(
     private fun prepareStart(podcast: Podcast, window: EpisodeWindow, overrides: RunOverrides?): PreparedGraphRun {
         val config = RunConfig.resolve(appProperties, podcast, overrides)
         val episode = episodeService.createGeneratingEpisode(podcast, window, updateLastGenerated = false)
-        val episodeId = episode.id!!
+        return prepareNew(EpisodeGraphContext(podcast, episode.id!!, window, config), episode)
+    }
+
+    private fun prepareFromEpisode(podcast: Podcast, source: Episode, overrides: RunOverrides?): PreparedGraphRun {
+        val sourceId = source.id!!
+        if (source.purpose == EpisodePurpose.EXPERIMENT) {
+            throw EpisodeStatusNotAllowedException("Episode $sourceId is itself an experiment episode; run on its source instead")
+        }
+        if (episodeService.findLinkedArticlesAndTopics(sourceId).articles.isEmpty()) {
+            throw EpisodeStatusNotAllowedException("Episode $sourceId has no linked articles to recompose")
+        }
+        val window = episodeWindowResolver.windowOf(source) ?: episodeWindowResolver.resolveForNow(podcast)
+        val config = RunConfig.resolve(appProperties, podcast, (overrides ?: RunOverrides()).let { it.copy(bypassLlmCache = it.bypassLlmCache ?: true) })
+        val identity = ExperimentRunIdentity("graph-${UUID.randomUUID()}", GRAPH_VARIANT, sourceId)
+        val episode = episodeService.createExperimentEpisode(podcast, window, identity)
+        return prepareNew(EpisodeGraphContext(podcast, episode.id!!, window, config, sourceId), episode)
+    }
+
+    private fun prepareNew(context: EpisodeGraphContext, episode: Episode): PreparedGraphRun {
+        val podcast = context.podcast
+        val config = context.runConfig
+        val episodeId = context.episodeId
         try {
             episodeService.recordRun(episodeId, EpisodePurpose.EXPERIMENT, jsonMapper.writeValueAsString(config))
         } catch (e: Exception) {
@@ -96,7 +128,7 @@ class EpisodeGraphRunner(
             throw e
         }
         inFlight.add(episodeId)
-        return PreparedGraphRun(EpisodeGraphContext(podcast, episodeId, window, config), episode) {
+        return PreparedGraphRun(context, episode) {
             it.result(GraphRunInput(episodeId), runIdentificationOf(episodeId))
         }
     }
@@ -197,7 +229,7 @@ class EpisodeGraphRunner(
     }
 
     private fun contextOf(podcast: Podcast, episode: Episode) =
-        EpisodeGraphContext(podcast, episode.id!!, windowOf(episode), runConfigOf(episode))
+        EpisodeGraphContext(podcast, episode.id!!, windowOf(episode), runConfigOf(episode), episode.experimentSourceEpisodeId)
 
     private fun windowOf(episode: Episode): EpisodeWindow {
         val start = episode.windowStart ?: throw IllegalStateException("Episode ${episode.id} has no window")
@@ -211,6 +243,9 @@ class EpisodeGraphRunner(
     }
 
     companion object {
+        /** The experiment variant name of a graph run on a source episode's article set. */
+        const val GRAPH_VARIANT = "graph-agents"
+
         /** One run per episode, so the episode id is enough to find a run's checkpoint again. */
         fun runIdentificationOf(episodeId: Long) = RunIdentification("episode-graph", "episode-$episodeId")
     }

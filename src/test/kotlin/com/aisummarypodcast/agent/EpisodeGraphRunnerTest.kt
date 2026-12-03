@@ -3,7 +3,10 @@ package com.aisummarypodcast.agent
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.llm.ProviderPreferences
 import com.aisummarypodcast.llm.RunConfig
+import com.aisummarypodcast.llm.RunOverrides
 import com.aisummarypodcast.podcast.EpisodeService
+import com.aisummarypodcast.podcast.ExperimentRunIdentity
+import com.aisummarypodcast.podcast.LinkedArticlesResult
 import com.aisummarypodcast.podcast.EpisodeStatusNotAllowedException
 import com.aisummarypodcast.podcast.EpisodeWindow
 import com.aisummarypodcast.podcast.EpisodeWindowResolver
@@ -14,6 +17,7 @@ import com.aisummarypodcast.store.Podcast
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
@@ -92,6 +96,46 @@ class EpisodeGraphRunnerTest {
 
         assertEquals(GraphRunResult.Finished(output), result)
         verify { episodeService.recordRun(EPISODE_ID, EpisodePurpose.EXPERIMENT, jsonMapper.writeValueAsString(runConfig)) }
+    }
+
+    @Test
+    fun `a run on a source episode is an experiment episode of that source, bypassing the cache like an experiment run`() = runTest {
+        mockkObject(RunConfig.Companion)
+        val source = episode(EpisodeStatus.GENERATED, purpose = EpisodePurpose.SCHEDULED).copy(id = 337L)
+        val overrides = slot<RunOverrides>()
+        every { RunConfig.resolve(appProperties, podcast, capture(overrides)) } returns runConfig
+        every { episodeService.findLinkedArticlesAndTopics(337L) } returns LinkedArticlesResult(listOf(mockk()), emptyList(), emptyMap())
+        every { windowResolver.windowOf(source) } returns window
+        val identity = slot<ExperimentRunIdentity>()
+        every { episodeService.createExperimentEpisode(podcast, window, capture(identity)) } returns episode(EpisodeStatus.GENERATING)
+        val built = slot<EpisodeGraphContext>()
+        every { agentFactory.build(capture(built)) } returns agent
+        every { agent.result(GraphRunInput(EPISODE_ID), run) } returns agentReturns(GraphRunOutput(EPISODE_ID, GraphRunStatus.COMPLETED))
+
+        runner.startFromEpisodeInBackground(podcast, source)
+
+        assertEquals(true, overrides.captured.bypassLlmCache)
+        assertEquals(337L, identity.captured.sourceEpisodeId)
+        assertEquals(EpisodeGraphRunner.GRAPH_VARIANT, identity.captured.variant)
+        verify(timeout = 2_000) { agentFactory.build(any()) }
+        assertEquals(337L, built.captured.sourceEpisodeId)
+    }
+
+    @Test
+    fun `a run on a source episode without articles is refused before any episode exists`() = runTest {
+        val source = episode(EpisodeStatus.GENERATED, purpose = EpisodePurpose.SCHEDULED).copy(id = 337L)
+        every { episodeService.findLinkedArticlesAndTopics(337L) } returns LinkedArticlesResult(emptyList(), emptyList(), emptyMap())
+
+        assertThrows<EpisodeStatusNotAllowedException> { runner.startFromEpisodeInBackground(podcast, source) }
+        verify(exactly = 0) { episodeService.createExperimentEpisode(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a run on an experiment episode is refused, as an experiment on one is`() = runTest {
+        val experiment = episode(EpisodeStatus.GENERATED).copy(id = 338L)
+
+        assertThrows<EpisodeStatusNotAllowedException> { runner.startFromEpisodeInBackground(podcast, experiment) }
+        verify(exactly = 0) { episodeService.createExperimentEpisode(any(), any(), any()) }
     }
 
     @Test

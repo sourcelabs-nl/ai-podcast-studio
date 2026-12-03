@@ -3,6 +3,7 @@ package com.aisummarypodcast.agent
 import com.aisummarypodcast.llm.ComposeStageResult
 import com.aisummarypodcast.llm.DedupStageResult
 import com.aisummarypodcast.llm.LlmPipeline
+import com.aisummarypodcast.llm.PipelineResult
 import com.aisummarypodcast.llm.RunConfig
 import com.aisummarypodcast.podcast.EpisodeService
 import com.aisummarypodcast.podcast.EpisodeWindow
@@ -60,6 +61,27 @@ class EpisodeGraphAgentFactoryTest {
         coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID, agentJsonAnswerCaller, any()) } returns listOf(article)
         coEvery { llmPipeline.dedup(listOf(article), podcast, runConfig, EPISODE_ID, agentJsonAnswerCaller, any()) } returns dedupResult
         coEvery { llmPipeline.compose(any(), podcast, match { it.webResearch === agentWebResearch && it.scriptGenerator === agentScriptGenerator }, any()) } returns composeResult
+    }
+
+    @Test
+    fun `a run on a source episode recomposes its article set with the agent steps and never selects or dedups`() {
+        val source = 337L
+        val pipelineResult = mockk<PipelineResult> { every { copy(articleTopics = any()) } returns this@mockk }
+        every { episodeService.findLinkedArticlesAndTopics(source) } returns
+            LinkedArticlesResult(listOf(article), listOf("Topic A"), mapOf(11L to "Topic A"))
+        coEvery {
+            llmPipeline.recompose(listOf(article), podcast, match {
+                it.episodeId == EPISODE_ID && it.webResearch === agentWebResearch && it.scriptGenerator === agentScriptGenerator
+            }, any())
+        } returns pipelineResult
+        coEvery { episodeService.finalizeSandboxEpisode(podcast, pipelineResult, any()) } returns mockk()
+
+        val output = factory.build(context.copy(sourceEpisodeId = source)).result(GraphRunInput(EPISODE_ID), run).output()
+
+        assertEquals(GraphRunOutput(EPISODE_ID, GraphRunStatus.COMPLETED), output)
+        coVerify { episodeService.finalizeSandboxEpisode(podcast, pipelineResult, any()) }
+        coVerify(exactly = 0) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { llmPipeline.dedup(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test

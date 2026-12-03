@@ -56,9 +56,10 @@
 - [x] 8.1 Implement score and dedup as a `ChatClientAgent` behind the `JsonAnswerCaller` seam; each stage keeps its own parser (dedup salvages truncated answers), so both paths parse identically. Recap is not converted: one free-text call with no retry, where an agent adds nothing.
 - [x] 8.2 Replace the prompt-mutating retry with a `ModelCallInterceptor` that still avoids a `CachingChatModel` replay.
 - [x] 8.3 Test the retry without a cache replay, prompt equivalence with the regular caller, and the format instructions.
-- [ ] 8.4 If the graph orchestrator is adopted: group the sandbox seams (`webResearch`, `scriptGenerator`, `jsonAnswerCaller`) into one object instead of a parameter each.
+- [ ] 8.4 If the graph orchestrator is adopted: group the sandbox seams (`webResearch`, `scriptGenerator`, `jsonAnswerCaller`) into one object instead of a parameter each, and share the article-set recompose setup and source-episode guards with `PipelineRunner`/`ExperimentService`.
 
 ## 9. Measure steps
 
 - [ ] 9.1 Run the graph with agent steps and the runner on the same window. Compare the `ScriptJudge` score, research sources, and cost and duration per stage.
+- [x] 9.0 Let a graph run recompose an existing episode's article set as an experiment episode of it, so it compares with regular experiment runs on the same articles.
 - [ ] 9.2 Record the results in `knowledge/` with `/kb-add`.
