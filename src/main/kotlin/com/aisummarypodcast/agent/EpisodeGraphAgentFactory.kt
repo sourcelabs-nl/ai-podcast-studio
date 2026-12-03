@@ -1,0 +1,108 @@
+package com.aisummarypodcast.agent
+
+import com.aisummarypodcast.llm.ComposeContext
+import com.aisummarypodcast.llm.FilteredArticle
+import com.aisummarypodcast.llm.LlmPipeline
+import com.aisummarypodcast.podcast.EpisodeService
+import com.aisummarypodcast.podcast.EpisodeWindowResolver
+import com.aisummarypodcast.store.Article
+import com.aisummarypodcast.store.ArticleRepository
+import kotlinx.coroutines.runBlocking
+import org.springframework.ai.agent.checkpoint.CheckpointFeature
+import org.springframework.ai.agent.checkpoint.CheckpointStore
+import org.springframework.ai.agent.graph.GraphAgent
+import org.springframework.ai.agent.graph.graphAgent
+import org.springframework.stereotype.Component
+
+/**
+ * Builds the graph that orchestrates one episode run: select, dedup, compose, finalize. It is the
+ * Spring AI Agent counterpart of [com.aisummarypodcast.podcast.PipelineRunner]'s regular path, and
+ * calls the same stage implementations in [LlmPipeline] and [EpisodeService].
+ *
+ * Every node saves its result on the episode before it returns, and the agent checkpoints after
+ * each node, so a run that fails resumes after the last completed stage. A node that runs again on
+ * resume must therefore be idempotent: scoring skips scored articles, dedup links are inserted with
+ * insert-or-ignore, and compose overwrites the script.
+ *
+ * Stages are suspend functions and graph nodes are not, so each node blocks on its stage. The
+ * caller runs the agent on an I/O thread.
+ */
+@Component
+class EpisodeGraphAgentFactory(
+    private val llmPipeline: LlmPipeline,
+    private val episodeService: EpisodeService,
+    private val episodeWindowResolver: EpisodeWindowResolver,
+    private val articleRepository: ArticleRepository,
+    private val checkpointStore: CheckpointStore
+) {
+
+    fun build(context: EpisodeGraphContext): GraphAgent<GraphRunInput, GraphRunOutput> = graphAgent {
+        enable(CheckpointFeature(checkpointStore))
+
+        val select = node<GraphRunInput, SelectedArticles>("select") { input ->
+            val eligible = runBlocking {
+                llmPipeline.aggregateScoreAndFilter(context.podcast, context.runConfig, context.window, input.episodeId)
+            }
+            SelectedArticles(input.episodeId, eligible.orEmpty().mapNotNull { it.id })
+        }
+
+        val dedup = node<SelectedArticles, DedupedEpisode>("dedup") { selected ->
+            val eligible = loadInOrder(selected.articleIds)
+            val result = runBlocking {
+                llmPipeline.dedup(eligible, context.podcast, context.runConfig, selected.episodeId)
+            }
+            if (result != null) episodeService.saveDedupResults(currentEpisode(selected.episodeId), result)
+            DedupedEpisode(selected.episodeId, hasArticles = result != null)
+        }
+
+        val compose = node<DedupedEpisode, ComposedEpisode>("compose") { deduped ->
+            val linked = episodeService.findLinkedArticlesAndTopics(deduped.episodeId)
+            val result = runBlocking {
+                llmPipeline.compose(
+                    linked.articles.map { FilteredArticle(it, topic = linked.articleTopics[it.id]) },
+                    context.podcast,
+                    ComposeContext(
+                        followUpAnnotations = linked.followUpAnnotations,
+                        topicLabels = linked.topicLabels,
+                        episodeDate = episodeWindowResolver.episodeDateOf(context.podcast, context.window),
+                        episodeId = deduped.episodeId,
+                        runConfig = context.runConfig
+                    )
+                )
+            }
+            episodeService.saveComposeResult(currentEpisode(deduped.episodeId), result)
+            ComposedEpisode(deduped.episodeId, result.topicOrder)
+        }
+
+        val finalize = node<ComposedEpisode, GraphRunOutput>("finalize") { composed ->
+            runBlocking { episodeService.finalizeGraphSandboxEpisode(composed.episodeId, context.podcast, composed.topicOrder) }
+            GraphRunOutput(composed.episodeId, GraphRunStatus.COMPLETED)
+        }
+
+        val nothingToCompose = node<Long, GraphRunOutput>("nothing-to-compose") { episodeId ->
+            episodeService.deleteGeneratingEpisode(episodeId)
+            GraphRunOutput(episodeId, GraphRunStatus.NOTHING_TO_COMPOSE)
+        }
+
+        start then select
+        transformingEdge(select, nothingToCompose, { it.articleIds.isEmpty() }) { it.episodeId }
+        edge(select, dedup)
+        transformingEdge(dedup, nothingToCompose, { !it.hasArticles }) { it.episodeId }
+        edge(dedup, compose)
+        compose then finalize then end
+        nothingToCompose then end
+    }
+
+    /**
+     * The articles in [ids] order: `findAllById` returns rows in no particular order. An article
+     * deleted since selection is left out rather than failing the run, as the regular path does.
+     */
+    private fun loadInOrder(ids: List<Long>): List<Article> {
+        val byId = articleRepository.findAllById(ids).associateBy { it.id }
+        return ids.mapNotNull { byId[it] }
+    }
+
+    private fun currentEpisode(episodeId: Long) =
+        episodeService.findById(episodeId)
+            ?: throw IllegalStateException("Graph run episode $episodeId no longer exists")
+}

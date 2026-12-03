@@ -18,7 +18,11 @@ Each rule below says how it was established: **verified** (a test in this reposi
 ## Graphs
 
 - `node<I, O>(name) { input -> output }` runs arbitrary Kotlin. Capture services in the lambda. Chain with `start then a then b then end`. **Verified.**
-- Conditional edges: `edge(from, to) { condition }`, tested in the order they were added. `transformingEdge` converts types. Edge conditions and transformers must be pure, because resume replays them. **Documented.**
+- Conditional edges are tested in the order they were added, so put the conditional exit before the plain edge: `transformingEdge(select, stop, { it.ids.isEmpty() }) { it.episodeId }` then `edge(select, next)`. **Verified** (`EpisodeGraphAgentFactoryTest`, nothing-to-compose paths).
+- Edge conditions and transformers must be pure, because resume replays them. **Documented.**
+- Graph nodes are synchronous. Call our `suspend` stages with `runBlocking` inside the node, and run the agent itself inside `withContext(Dispatchers.IO)`, so the blocking happens on an I/O thread. **Verified.**
+- Per-run values that never change (podcast, window, run configuration) are captured by the node lambdas through a context object, so they never land in a checkpoint. On resume, rebuild that context from the episode and build a fresh agent. **Verified** (`EpisodeGraphRunnerTest`).
+- Ids passed between nodes lose their order when reloaded with `findAllById`. Re-sort by the id list (`EpisodeGraphAgentFactory.loadInOrder`). **Verified.**
 - Cycles are allowed up to 100 iterations per agent. Fork/join edges are not supported: use `parallel(...)`. **Documented.**
 - Do not use `AgentNodes.parallel` / `parallel(...)` where tracing or logging context matters: it does not propagate ThreadLocals. A parallel node is also atomic for checkpoints: it re-runs as a whole. **Documented.**
 
@@ -29,7 +33,9 @@ Each rule below says how it was established: **verified** (a test in this reposi
 - A snapshot is saved after every completed node and deleted when the run succeeds. A failed run keeps it. **Verified.**
 - Resume a failed run by calling `agent.result(input, sameRunIdentification)` on a freshly built agent. It continues after the last completed node; completed nodes do not run again. **Verified.**
 - The step that was running when the run failed runs again on resume. Every node must be idempotent. **Verified** (the failing node runs twice).
-- A failed run surfaces as `RunException`, which carries the `RunIdentification` (`getRunId()`). **Verified.**
+- A failed run surfaces as `RunException`, which carries the `RunIdentification` (`getRunId()`) and the node's exception as its cause. **Verified.**
+- A `CancellationException` from a node also arrives wrapped in `RunException`. Rethrow the cause instead of failing the episode: the run did not fail, and its checkpoint lets it resume. **Verified** (`EpisodeGraphRunnerTest`).
+- Identify a run by its episode (`RunIdentification("episode-graph", "episode-<id>")`), so resuming needs no extra stored run id. **Verified.**
 - Node outputs are stored in the snapshot as JSON through the injected Spring `JsonMapper`, so they must be Jackson-serializable. Kotlin data classes round-trip. Pass ids and small values between nodes, never entities: the data already lives in the database and snapshots stay small. **Verified** (data class round trip).
 
 ## Model calls and cost recording

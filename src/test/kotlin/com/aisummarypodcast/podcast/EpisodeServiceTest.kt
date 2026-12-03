@@ -786,6 +786,38 @@ class EpisodeServiceTest {
         verify(exactly = 0) { eventPublisher.publishEvent(any<Any>()) }
     }
 
+    // --- finalizeGraphSandboxEpisode tests ---
+
+    @Test
+    fun `a graph sandbox episode is marked generated without audio, publication, consumption or a schedule move`() = runTest {
+        val composed = Episode(
+            id = 5L, podcastId = "p1", generatedAt = "now", scriptText = "Script",
+            status = EpisodeStatus.GENERATING, pipelineStage = "composing", purpose = EpisodePurpose.EXPERIMENT
+        )
+        every { episodeRepository.findById(5L) } returns Optional.of(composed)
+        every { episodeRepository.save(any()) } answers { firstArg() }
+        setupRecapMocks(podcast)
+
+        val episode = episodeService.finalizeGraphSandboxEpisode(5L, podcast.copy(requirePublishApproval = false), listOf("Topic A"))
+
+        assertEquals("Script", episode.scriptText)
+        assertEquals(EpisodeStatus.GENERATED, episode.status)
+        assertEquals(null, episode.pipelineStage)
+        assertEquals(false, episode.publishApproved)
+        assertEquals("Recap text.", episode.recap, "the epilogue still runs")
+        coVerify(exactly = 0) { ttsPipeline.generateForExistingEpisode(any(), any()) }
+        verify(exactly = 0) { articleRepository.save(any()) }
+        verify(exactly = 0) { podcastRepository.save(any()) }
+        verify(exactly = 0) { eventPublisher.publishEvent(any<Any>()) }
+    }
+
+    @Test
+    fun `a graph sandbox episode that no longer exists fails the finalize`() = runTest {
+        every { episodeRepository.findById(5L) } returns Optional.empty()
+
+        assertThrows<IllegalStateException> { episodeService.finalizeGraphSandboxEpisode(5L, podcast, emptyList()) }
+    }
+
     // --- hasActiveEpisode tests ---
 
     @Test

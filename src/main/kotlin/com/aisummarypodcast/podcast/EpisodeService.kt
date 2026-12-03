@@ -272,17 +272,34 @@ class EpisodeService(
     suspend fun finalizeSandboxEpisode(podcast: Podcast, result: PipelineResult, generatingEpisode: Episode): Episode {
         val base = episodeRepository.findByIdOrNull(generatingEpisode.id!!) ?: generatingEpisode
         val withScript = episodeRepository.save(
-            withPipelineResult(base, result).copy(
-                status = EpisodeStatus.GENERATED,
-                pipelineStage = null,
-                publishApproved = false
-            )
+            asSandboxGenerated(withPipelineResult(base, result))
         )
         evaluationRunRecorder.record(withScript, result.provenance)
         saveEpisodeArticleLinks(withScript, result)
         log.info("[Pipeline] Sandbox episode {} composed for podcast '{}' ({})", withScript.id, podcast.name, podcast.id)
         return runEpilogue(withScript, podcast, result.topicOrder)
     }
+
+    /**
+     * The Sandbox outcome of a graph-orchestrated run, whose stages already saved the dedup links and
+     * the compose result on the episode: the episode is marked generated and the epilogue runs. Like
+     * [finalizeSandboxEpisode], no audio is generated, the episode is never approved for
+     * publication, its articles stay unconsumed and the schedule does not move. No evaluation run is
+     * recorded: the graph spike compares orchestration, and its runs are not evaluation runs.
+     *
+     * NOT @Transactional, for the same reason as [finalizeSandboxEpisode].
+     */
+    suspend fun finalizeGraphSandboxEpisode(episodeId: Long, podcast: Podcast, topicOrder: List<String>): Episode {
+        val episode = episodeRepository.findByIdOrNull(episodeId)
+            ?: throw IllegalStateException("Graph sandbox episode $episodeId no longer exists")
+        val generated = episodeRepository.save(asSandboxGenerated(episode))
+        log.info("[Pipeline] Graph sandbox episode {} composed for podcast '{}' ({})", episodeId, podcast.name, podcast.id)
+        return runEpilogue(generated, podcast, topicOrder)
+    }
+
+    /** A sandbox episode ends generated, never approved for publication. */
+    private fun asSandboxGenerated(episode: Episode): Episode =
+        episode.copy(status = EpisodeStatus.GENERATED, pipelineStage = null, publishApproved = false)
 
     private fun withPipelineResult(episode: Episode, result: PipelineResult): Episode =
         episode.copy(

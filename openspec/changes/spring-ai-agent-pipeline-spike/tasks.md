@@ -9,13 +9,11 @@
 
 ## 2. Orchestration graph
 
-- [ ] 2.1 Define the node input and output value types (ids and small values, Jackson-serializable).
-- [ ] 2.2 Implement `EpisodeGraphAgent` with nodes aggregate, costGate, score, eligibility, dedup, research, compose and finalize, each calling the existing service.
-- [ ] 2.3 Add the conditional edge from costGate to end when the estimate is over budget.
-- [ ] 2.4 Implement the per-user `ModelAccessor` on `ChatClientFactory` and `CachingChatModel`, with attribution from run attributes.
-- [ ] 2.5 Keep scoring concurrency inside the score node. Do not use `AgentNodes.parallel`.
-- [ ] 2.6 Test the happy path with `ScriptedChatModel` or mocks, and test the cost-gate exit.
-- [ ] 2.7 Test that every LLM call of a graph run has an `llm_call` row with the episode id.
+- [x] 2.1 Define the node input and output value types (ids and small values, Jackson-serializable).
+- [x] 2.2 Implement `EpisodeGraphAgentFactory` with nodes select (aggregate, cost gate, score and eligibility, as `LlmPipeline.aggregateScoreAndFilter` offers them), dedup, compose (with research) and finalize, each calling the existing service, and `EpisodeGraphRunner` to start and resume a sandbox run.
+- [x] 2.3 Add the conditional edges to a nothing-to-compose node when selection (including a tripped cost gate) or dedup leaves nothing.
+- [x] 2.5 Keep scoring concurrency inside the select node. Do not use `AgentNodes.parallel`.
+- [x] 2.6 Test the happy path, both nothing-to-compose exits, resume after a compose failure, article order, and the runner's start, resume rejections, failure and cancellation handling, with mocks.
 
 ## 3. Review as interrupt
 
@@ -31,12 +29,14 @@
 
 ## 5. Measure orchestration
 
+- [ ] 5.0 Check that every LLM call of the graph run has an `llm_call` row with the episode id.
 - [ ] 5.1 Run the same window twice in the sandbox (runner, then graph). Compare `llm_call` cost, duration, script and lines of orchestration code.
 - [ ] 5.2 Crash test: kill the process during compose, resume, and count the repeated work.
 - [ ] 5.3 Record the results in `knowledge/` with `/kb-add`.
 
 ## 6. Research as a model graph
 
+- [ ] 6.0 Implement the per-user `ModelAccessor` on `ChatClientFactory` and `CachingChatModel`, with attribution from run attributes.
 - [ ] 6.1 Implement the research step as a `modelGraphAgent` with Tavily as a tool in a `ToolCallLoop`, so the model chooses and refines queries.
 - [ ] 6.2 Add a call budget for the loop.
 - [ ] 6.3 Test the budget stop and the `llm_call` attribution of every loop call.
