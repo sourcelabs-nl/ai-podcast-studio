@@ -6,6 +6,7 @@ import com.aisummarypodcast.store.LlmCacheRepository
 import com.aisummarypodcast.user.ProviderConfig
 import com.aisummarypodcast.user.UserProviderConfigService
 import org.springframework.ai.chat.client.ChatClient
+import org.springframework.ai.chat.model.ChatModel
 import org.springframework.ai.openai.OpenAiChatModel
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -39,6 +40,17 @@ class ChatClientFactory(
     ): ChatClient {
         return ChatClient.builder(buildCachingModel(userId, resolvedModel, useCache, attribution)).build()
     }
+
+    /**
+     * The recording chat model behind [createForModel], for callers that drive the model themselves,
+     * such as a Spring AI Agent. It carries no default options: the caller supplies model and routing.
+     */
+    fun createChatModel(
+        userId: String,
+        resolvedModel: ResolvedModel,
+        useCache: Boolean = true,
+        attribution: LlmCallAttribution = LlmCallAttribution.NONE
+    ): ChatModel = buildCachingModel(userId, resolvedModel, useCache, attribution)
 
     /**
      * Request timeout for [stage]. Only composition needs a long ceiling, having been observed

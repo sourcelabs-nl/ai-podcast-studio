@@ -79,3 +79,19 @@ Every LLM call in a graph run SHALL be recorded in `llm_call` with the episode a
 #### Scenario: Agent step calls are attributed
 - **WHEN** the research step runs as a tool-calling model graph and the model calls the search tool twice
 - **THEN** every model call of that step has an `llm_call` row with the episode id
+
+### Requirement: Graph run researches with a tool-calling agent
+A graph run with web research enabled SHALL gather its sources with a tool-calling model agent that chooses and refines its own search queries. The agent SHALL issue at most the episode's query cap of searches and at most the query cap plus 2 model calls. Every source the search tool returned SHALL be recorded against the episode and passed to compose. A failed agent run SHALL keep the sources found before it failed and SHALL NOT fail the episode. The regular pipeline SHALL keep the planned research.
+
+#### Scenario: Agent sources reach compose
+- **WHEN** the research agent calls the search tool and then answers
+- **THEN** every source the tool returned is recorded against the episode and passed to compose
+
+#### Scenario: Model ignores the budget
+- **WHEN** the model keeps calling the search tool after the query cap is spent
+- **THEN** no search runs past the cap and the run stops after the query cap plus 2 model calls
+
+#### Scenario: Run cancelled during research
+- **WHEN** the graph run is cancelled while a search is in flight
+- **THEN** the search is interrupted, the run ends as cancelled and the episode is not marked failed
+

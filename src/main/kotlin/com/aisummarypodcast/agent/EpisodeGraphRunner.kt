@@ -18,7 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
 import org.springframework.ai.agent.InteractionRequiredException
 import org.springframework.ai.agent.RunException
@@ -174,7 +174,8 @@ class EpisodeGraphRunner(
     private suspend fun runAgent(run: PreparedGraphRun): GraphRunResult {
         val context = run.context
         return try {
-            val output = withContext(Dispatchers.IO) { run.call(agentFactory.build(context)).output() }
+            // Interruptible, so cancelling the run interrupts the blocked node and its stage.
+            val output = runInterruptible(Dispatchers.IO) { run.call(agentFactory.build(context)).output() }
             log.info("[Graph] Run for episode {} finished: {}", context.episodeId, output.status)
             GraphRunResult.Finished(output)
         } catch (e: CancellationException) {
@@ -186,7 +187,7 @@ class EpisodeGraphRunner(
         } catch (e: RunException) {
             // A cancelled stage reaches us wrapped. The run did not fail: it keeps its episode as
             // generating and its checkpoint, so it can still resume.
-            (e.cause as? CancellationException)?.let { throw it }
+            if (e.causedByInterrupt()) throw CancellationException("Graph run for episode ${context.episodeId} cancelled").apply { initCause(e) }
             val cause = e.cause ?: e
             log.error("[Graph] Run failed for episode {} (podcast '{}' ({})): {}",
                 context.episodeId, context.podcast.name, context.podcast.id, cause.message, cause)

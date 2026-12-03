@@ -751,7 +751,8 @@ class LlmPipeline(
                 runConfig = runConfig,
                 focusEpisode = context.focus != null,
                 episodeId = context.episodeId
-            )
+            ),
+            context.webResearch
         )
     }
 

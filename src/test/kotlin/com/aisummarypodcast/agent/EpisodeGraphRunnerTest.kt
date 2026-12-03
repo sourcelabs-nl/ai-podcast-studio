@@ -17,7 +17,12 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -139,6 +144,30 @@ class EpisodeGraphRunnerTest {
         agentFails(CancellationException("shutting down"))
 
         assertThrows<CancellationException> { runner.resume(podcast, failed) }
+        verify(exactly = 0) { episodeService.failEpisode(any(), any(), any()) }
+    }
+
+    @Test
+    fun `cancelling a run interrupts its blocked stage and does not fail its episode`() = kotlinx.coroutines.runBlocking {
+        val failed = episode(EpisodeStatus.FAILED)
+        every { episodeService.resetForRetry(failed) } returns failed
+        every { agentFactory.build(any()) } returns agent
+        val running = CountDownLatch(1)
+        every { agent.result(any(), any()) } answers {
+            running.countDown()
+            try {
+                Thread.sleep(10_000)
+            } catch (e: InterruptedException) {
+                throw RunException(run, e)
+            }
+            agentReturns(GraphRunOutput(EPISODE_ID, GraphRunStatus.COMPLETED))
+        }
+
+        val job = launch(Dispatchers.IO) { runner.resume(podcast, failed) }
+        running.await(5, TimeUnit.SECONDS)
+        withTimeout(2_000) { job.cancelAndJoin() }
+
+        assertTrue(job.isCancelled)
         verify(exactly = 0) { episodeService.failEpisode(any(), any(), any()) }
     }
 

@@ -114,4 +114,17 @@ class PreComposeResearchServiceTest {
         assertEquals(1, research.sources.size)
         verify(exactly = 0) { recorder.replace(any(), any()) }
     }
+
+    @Test
+    fun `a plugged-in web research replaces the plan and its sources are recorded`() = runTest {
+        val source = BackgroundSource("o5 launch", "o5", "https://example.com/o5", "snippet")
+        val agent = WebResearch { WebResearchResult(listOf(source), searchCalls = 2) }
+
+        val research = service.research(ResearchRequest(deepDive, listOf("o5"), runConfig, episodeId = 230), agent)
+
+        assertEquals(listOf(source), research.sources)
+        assertEquals(2, research.researchCalls)
+        verify(exactly = 0) { planner.plan(any()) }
+        verify { recorder.replace(230, listOf(source)) }
+    }
 }

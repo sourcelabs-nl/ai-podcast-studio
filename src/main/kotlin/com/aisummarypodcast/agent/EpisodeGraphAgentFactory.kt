@@ -35,6 +35,7 @@ import org.springframework.stereotype.Component
 @Component
 class EpisodeGraphAgentFactory(
     private val llmPipeline: LlmPipeline,
+    private val agentWebResearch: AgentWebResearch,
     private val episodeService: EpisodeService,
     private val episodeWindowResolver: EpisodeWindowResolver,
     private val articleRepository: ArticleRepository,
@@ -71,7 +72,8 @@ class EpisodeGraphAgentFactory(
                         topicLabels = linked.topicLabels,
                         episodeDate = episodeWindowResolver.episodeDateOf(context.podcast, context.window),
                         episodeId = deduped.episodeId,
-                        runConfig = context.runConfig
+                        runConfig = context.runConfig,
+                        webResearch = agentWebResearch
                     )
                 )
             }

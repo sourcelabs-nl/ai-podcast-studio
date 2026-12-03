@@ -53,3 +53,13 @@ Each rule below says how it was established: **verified** (a test in this reposi
 - `modelGraphAgent` accepts any `ChatModel`, and a `ChatModel` wrapper sees every call, so `CachingChatModel` keeps recording `llm_call` rows. Build the agent per run, because the model is fixed when the agent is built. **Documented.**
 - Graph model nodes do not pass through a `ChatClient` advisor chain. Use `ChatClientAgent.of(chatClient, Type::class.java)` or a `ModelAccessor` wrapping a `ChatClient` when an advisor must run. **Documented.**
 - Reactor is still on the classpath through Spring AI; synchronous `result()` does not use the streaming path. **Documented.**
+- `ModelGraphAgent.builder(graph, chatModel)` takes its default options from `chatModel.getOptions()`. The recording model from `ChatClientFactory.createChatModel` has none, so pass a `SimpleModelAccessor` subclass that overrides `getDefaultOptions()` with the stage's `OpenAiChatOptions` (model, temperature, then `withRoutingAndReasoning`). The agent adds its tools to those options. **Verified** (`AgentWebResearchTest`).
+- `ToolCallLoop` has no iteration limit (0.8.0 source). A tool that answers "budget used up" is advice the model may ignore, so cap model calls in the `ModelAccessor` and throw past the cap. **Verified.**
+- A tool loop's final answer is prose. Collect what the next step needs (sources, ids) inside the `@Tool` object, one instance per run, thread-safe because the loop may run tool calls in parallel. **Verified.**
+- Run a tool loop on an uncached model (`useCache = false`). `CachingChatModel` never caches a tool-call response, so a replay returns only the final answer and the tools never run. **Documented** (cache key and tool-call rule in `CachingChatModel`).
+- Spring AI turns a tool's exception into a text result for the model. Catch failures in the tool and return a short instruction; rethrow only an interrupt. **Documented.**
+
+## Cancellation
+
+- Agent runs block their thread. `withContext(Dispatchers.IO)` around `result()` never interrupts it, and `runBlocking` inside a node starts a Job that is not a child of the caller. Run the agent in `runInterruptible(Dispatchers.IO)`: cancelling the coroutine interrupts the thread, the node's `runBlocking` cancels its body, and the interrupt arrives wrapped in `RunException`. **Verified** (`EpisodeGraphRunnerTest`, `AgentWebResearchTest`).
+- Recognise a cancelled caller by walking the cause chain for `InterruptedException`, `InterruptedIOException` (HTTP clients wrap the interrupt) or `CancellationException` (`agent/Interrupts.kt`). **Verified.**

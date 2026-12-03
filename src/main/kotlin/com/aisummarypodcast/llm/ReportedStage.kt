@@ -19,6 +19,12 @@ const val DEDUP_GATE_STAGE = "dedup-gate"
 const val RESEARCH_PLAN_STAGE = "research-plan"
 
 /**
+ * The stage name the graph sandbox's research agent records its requests under: a tool loop on the
+ * filter model that issues its own searches, so its calls are not comparable with the one-shot plan.
+ */
+const val RESEARCH_AGENT_STAGE = "research-agent"
+
+/**
  * A stage the latency report covers, and the request timeout its calls are issued with.
  *
  * This exists because the reported stages are not the same set as [PipelineStage]. That enum also
@@ -40,6 +46,7 @@ data class ReportedStage(val stage: String, val timeout: Duration) {
         fun all(properties: AppProperties): List<ReportedStage> =
             PipelineStage.entries.map { ReportedStage(it.value, it.timeout(properties.llm.timeouts)) } +
                 ReportedStage(DEDUP_GATE_STAGE, properties.llm.dedup.gate.timeout) +
-                ReportedStage(RESEARCH_PLAN_STAGE, PipelineStage.FILTER.timeout(properties.llm.timeouts))
+                ReportedStage(RESEARCH_PLAN_STAGE, PipelineStage.FILTER.timeout(properties.llm.timeouts)) +
+                ReportedStage(RESEARCH_AGENT_STAGE, PipelineStage.FILTER.timeout(properties.llm.timeouts))
     }
 }

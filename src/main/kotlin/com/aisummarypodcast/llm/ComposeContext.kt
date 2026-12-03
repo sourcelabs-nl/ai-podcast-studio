@@ -1,6 +1,7 @@
 package com.aisummarypodcast.llm
 
 import com.aisummarypodcast.research.PreComposeResearch
+import com.aisummarypodcast.research.WebResearch
 import java.time.LocalDate
 
 /**
@@ -63,7 +64,9 @@ data class ComposeContext(
     val extraInstruction: String? = null,
     val recentFocusEpisodes: List<RecentFocusEpisode> = emptyList(),
     val research: PreComposeResearch = PreComposeResearch.NONE,
-    val runConfig: RunConfig? = null
+    val runConfig: RunConfig? = null,
+    /** Replaces the planned web search when set; only the graph sandbox sets it. */
+    val webResearch: WebResearch? = null
 ) {
     val bypassLlmCache: Boolean get() = runConfig?.bypassLlmCache ?: false
 }

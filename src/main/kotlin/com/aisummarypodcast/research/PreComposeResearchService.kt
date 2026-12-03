@@ -37,20 +37,25 @@ class PreComposeResearchService(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    suspend fun research(request: ResearchRequest): PreComposeResearch = withContext(Dispatchers.IO) {
+    /** [webResearch] replaces the planned search when given (the graph sandbox's research agent). */
+    suspend fun research(request: ResearchRequest, webResearch: WebResearch? = null): PreComposeResearch = withContext(Dispatchers.IO) {
         val history = lookUpHistory(request)
         if (!request.webSearchEnabled || request.subjects.isEmpty()) {
             return@withContext PreComposeResearch(history = history)
         }
 
-        val queries = researchPlanner.plan(request)
-        val sources = search(request, queries)
-        request.episodeId?.let { researchSourceRecorder.replace(it, sources) }
+        val found = webResearch?.gather(request) ?: plannedResearch(request)
+        request.episodeId?.let { researchSourceRecorder.replace(it, found.sources) }
         log.info(
-            "[Research] Podcast '{}' ({}): {} queries, {} sources, {} past-episode matches",
-            request.podcast.name, request.podcast.id, queries.size, sources.size, history.size
+            "[Research] Podcast '{}' ({}): {} searches, {} sources, {} past-episode matches",
+            request.podcast.name, request.podcast.id, found.searchCalls, found.sources.size, history.size
         )
-        PreComposeResearch(sources = sources, history = history, researchCalls = queries.size)
+        PreComposeResearch(sources = found.sources, history = history, researchCalls = found.searchCalls)
+    }
+
+    private suspend fun plannedResearch(request: ResearchRequest): WebResearchResult {
+        val queries = researchPlanner.plan(request)
+        return WebResearchResult(search(request, queries), queries.size)
     }
 
     private suspend fun search(request: ResearchRequest, queries: List<String>): List<BackgroundSource> {
