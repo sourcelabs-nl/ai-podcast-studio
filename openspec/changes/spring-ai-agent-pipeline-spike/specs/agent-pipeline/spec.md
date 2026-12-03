@@ -105,3 +105,14 @@ A graph run SHALL compose a speaker-tagged script with a model graph that writes
 #### Scenario: Script stays invalid
 - **WHEN** three scripts in a row fail validation
 - **THEN** the compose fails with "Compose LLM repeatedly ..." after 3 attempts
+
+### Requirement: Graph run scores and dedups through an agent
+A graph run SHALL make its scoring and dedup calls through a Spring AI Agent that parses each answer with the stage's own parser and, while it does not parse, calls again with the stage's correction, up to the attempt count configured for the stage. Each attempt SHALL send the same text as the regular call's attempt, format instructions included. A provider error SHALL fail the call without a retry.
+
+#### Scenario: Unparseable answer is corrected
+- **WHEN** the first answer does not parse and the second does
+- **THEN** the second call carries the correction and the parsed second answer is returned
+
+#### Scenario: Same prompts as the regular call
+- **WHEN** the agent and the regular call receive the same sequence of answers
+- **THEN** they send identical prompts, so they share the LLM cache

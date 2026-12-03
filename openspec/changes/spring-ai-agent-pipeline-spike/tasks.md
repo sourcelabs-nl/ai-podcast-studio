@@ -53,9 +53,10 @@
 
 ## 8. Score, dedup and recap as typed agents
 
-- [ ] 8.1 Implement score, dedup and recap as `ChatClientAgent` with typed output.
-- [ ] 8.2 Replace the prompt-mutating retry with a `ModelCallInterceptor` that still avoids a `CachingChatModel` replay.
-- [ ] 8.3 Test the typed outputs and the retry without a cache replay.
+- [x] 8.1 Implement score and dedup as a `ChatClientAgent` behind the `JsonAnswerCaller` seam; each stage keeps its own parser (dedup salvages truncated answers), so both paths parse identically. Recap is not converted: one free-text call with no retry, where an agent adds nothing.
+- [x] 8.2 Replace the prompt-mutating retry with a `ModelCallInterceptor` that still avoids a `CachingChatModel` replay.
+- [x] 8.3 Test the retry without a cache replay, prompt equivalence with the regular caller, and the format instructions.
+- [ ] 8.4 If the graph orchestrator is adopted: group the sandbox seams (`webResearch`, `scriptGenerator`, `jsonAnswerCaller`) into one object instead of a parameter each.
 
 ## 9. Measure steps
 

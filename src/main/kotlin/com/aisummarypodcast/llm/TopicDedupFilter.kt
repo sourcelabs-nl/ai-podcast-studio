@@ -3,8 +3,6 @@ package com.aisummarypodcast.llm
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.store.Article
 import com.aisummarypodcast.store.CandidateOutcome
-import io.github.resilience4j.kotlin.retry.executeSuspendFunction
-import io.github.resilience4j.retry.RetryRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
@@ -112,7 +110,7 @@ data class DedupSelection(
 class TopicDedupFilter(
     private val chatClientFactory: ChatClientFactory,
     private val jsonMapper: JsonMapper,
-    private val retryRegistry: RetryRegistry,
+    private val defaultJsonAnswerCaller: RetryingJsonAnswerCaller,
     private val appProperties: AppProperties,
     private val coveredTopicGate: CoveredTopicGate
 ) {
@@ -124,7 +122,9 @@ class TopicDedupFilter(
         history: EpisodeHistory,
         userId: String,
         modelDef: ResolvedModel,
-        episodeId: Long? = null
+        episodeId: Long? = null,
+        /** Replaces the regular retrying call when set; only the graph sandbox sets it. */
+        jsonAnswerCaller: JsonAnswerCaller? = null
     ): DedupFilterResult {
         if (candidates.isEmpty()) {
             return DedupFilterResult(emptyList(), TokenUsage(0, 0))
@@ -145,46 +145,38 @@ class TopicDedupFilter(
         val prompt = buildPrompt(gatedCandidates, history)
 
         val outputTokenBudget = dedupOutputTokenBudget(gatedCandidates.size)
-        val retry = retryRegistry.retry("topic-dedup")
-        val (result, elapsed) = measureTimedValue {
-            // Resilience4j owns the attempt count and backoff. The attempt number is still tracked
-            // here because each retry escalates the prompt with a "raw JSON only" correction, which
-            // the retry API does not expose.
-            var attempt = 0
-            retry.executeSuspendFunction {
-                attempt++
-                val chatResponse = withContext(Dispatchers.IO) {
-                    chatClient.prompt()
-                        .user(promptForAttempt(prompt, attempt))
-                        // maxTokens caps a degenerating response (e.g. a repetition loop emitting
-                        // hundreds of near-duplicate clusters) so it is cut off instead of streaming
-                        // until the request timeout. The budget scales with the candidate count so a
-                        // legitimate large response still fits.
-                        .options(
-                            OpenAiChatOptions.builder()
-                                .model(modelDef.model)
-                                .temperature(0.3)
-                                .maxTokens(outputTokenBudget)
-                                // Stated, not left to the model: this model reasons at high effort
-                                // by default, and those tokens are charged against maxTokens, which
-                                // consumed the whole budget and returned empty content. Measured at
-                                // 0 reasoning tokens with an explicit effort of "none".
-                                .withRoutingAndReasoning(modelDef)
-                        )
-                        .call()
-                        .chatResponse()
-                }
-
-                logAbnormalFinishReason(chatResponse, outputTokenBudget)
-
-                val raw = chatResponse?.result?.output?.text?.takeIf { it.isNotBlank() }
-                    ?: throw IllegalStateException("Empty response from LLM for topic dedup filter")
-
-                Pair(parseOrSalvage(raw, gatedCandidates), TokenUsage.fromChatResponse(chatResponse))
-            }
+        val (answer, elapsed) = measureTimedValue {
+            (jsonAnswerCaller ?: defaultJsonAnswerCaller).call(
+                JsonAnswerRequest(
+                    chatClient = chatClient,
+                    prompt = prompt,
+                    // maxTokens caps a degenerating response (e.g. a repetition loop emitting
+                    // hundreds of near-duplicate clusters) so it is cut off instead of streaming
+                    // until the request timeout. The budget scales with the candidate count so a
+                    // legitimate large response still fits.
+                    options = OpenAiChatOptions.builder()
+                        .model(modelDef.model)
+                        .temperature(0.3)
+                        .maxTokens(outputTokenBudget)
+                        // Stated, not left to the model: this model reasons at high effort
+                        // by default, and those tokens are charged against maxTokens, which
+                        // consumed the whole budget and returned empty content. Measured at
+                        // 0 reasoning tokens with an explicit effort of "none".
+                        .withRoutingAndReasoning(modelDef),
+                    retryName = "topic-dedup",
+                    parse = { response ->
+                        logAbnormalFinishReason(response, outputTokenBudget)
+                        val raw = response.result?.output?.text?.takeIf { it.isNotBlank() }
+                            ?: throw IllegalStateException("Empty response from LLM for topic dedup filter")
+                        parseOrSalvage(raw, gatedCandidates)
+                    },
+                    correction = ::jsonOnlyCorrection
+                )
+            )
         }
 
-        val (dedupResult, usage) = result
+        val dedupResult = answer.value
+        val usage = TokenUsage.fromChatResponse(answer.response)
         val selection = selectArticles(dedupResult.clusters, gatedCandidates)
 
         if (selection.duplicateSelections > 0) {
@@ -491,18 +483,12 @@ class TopicDedupFilter(
     }
 
     /**
-     * Returns the prompt to send on [attempt], appending a correction from the second attempt on.
-     *
-     * A retry must never send the byte-identical prompt. [CachingChatModel] keys on prompt text, so
-     * a model that wrapped its JSON in prose has that unparseable answer cached: every retry would
-     * replay it from cache and fail identically in milliseconds, which is how episode 202 burned
-     * three attempts in four milliseconds each. Naming the attempt keeps every retry a real call,
-     * and telling the model what went wrong makes it likelier to answer in the asked-for shape.
+     * The correction a retry appends. A retry must never send the byte-identical prompt:
+     * [CachingChatModel] keys on prompt text, so a model that wrapped its JSON in prose has that
+     * unparseable answer cached, and every retry would replay it and fail identically in
+     * milliseconds, which is how episode 202 burned three attempts in four milliseconds each.
      */
-    internal fun promptForAttempt(prompt: String, attempt: Int): String =
-        if (attempt <= 1) prompt else "$prompt\n\n${jsonOnlyCorrection(attempt)}"
-
-    private fun jsonOnlyCorrection(attempt: Int): String =
+    internal fun jsonOnlyCorrection(attempt: Int): String =
         "Retry $attempt: your previous response could not be parsed. Respond with the raw JSON " +
             "object only, in the shape { \"clusters\": [ ... ] }. Do not include reasoning, " +
             "commentary, or markdown code fences, and do not write anything before or after the JSON."

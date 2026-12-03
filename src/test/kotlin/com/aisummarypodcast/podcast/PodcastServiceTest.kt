@@ -321,7 +321,7 @@ class PodcastServiceTest {
         // The re-run must not satisfy today's cron slot, hence updateLastGenerated = false.
         every { episodeService.createGeneratingEpisode(podcast, window, false) } returns rerun
         every { episodeService.updatePipelineStage(any(), any()) } returns Unit
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 206L, any()) } returns null
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 206L, null, any()) } returns null
         every { episodeService.deleteGeneratingEpisode(any()) } returns Unit
 
         val result = podcastService.rerunEpisodeAsync(discarded, podcast)
@@ -365,12 +365,12 @@ class PodcastServiceTest {
         every { episodeService.resetForRetry(failed) } returns failed
         every { episodeService.updatePipelineStage(any(), any()) } returns Unit
         every { episodeService.failEpisode(any(), any(), any()) } returns failed
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 191L, any()) } returns null
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 191L, null, any()) } returns null
 
         podcastService.retryEpisode(failed, podcast)
 
         // The retry runs in the background, so the call is awaited rather than asserted inline.
-        coVerify(timeout = 2_000) { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 191L, any()) }
+        coVerify(timeout = 2_000) { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 191L, null, any()) }
     }
 
     @Test

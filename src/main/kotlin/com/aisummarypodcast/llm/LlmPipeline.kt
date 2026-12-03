@@ -143,6 +143,7 @@ class LlmPipeline(
         runConfig: RunConfig,
         window: EpisodeWindow,
         episodeId: Long? = null,
+        jsonAnswerCaller: JsonAnswerCaller? = null,
         onProgress: (stage: String, detail: Map<String, Any>) -> Unit = { _, _ -> }
     ): List<Article>? {
         val sources = sourceRepository.findByPodcastId(podcast.id)
@@ -186,7 +187,7 @@ class LlmPipeline(
             log.info("[LLM] Scoring and summarizing {} articles for podcast '{}' ({})", unscored.size, podcast.name, podcast.id)
             val (scoredArticles, scoringDuration) = measureTimedValue {
                 articleScoreSummarizer.scoreSummarize(
-                    unscored, podcast, filterModelDef, ScoringContext(sourceLabels, episodeId)
+                    unscored, podcast, filterModelDef, ScoringContext(sourceLabels, episodeId, jsonAnswerCaller)
                 ) { done, total ->
                     onProgress("scoring", mapOf("articleCount" to total, "scoredCount" to done))
                 }
@@ -356,6 +357,7 @@ class LlmPipeline(
         podcast: Podcast,
         runConfig: RunConfig,
         episodeId: Long? = null,
+        jsonAnswerCaller: JsonAnswerCaller? = null,
         onProgress: (stage: String, detail: Map<String, Any>) -> Unit = { _, _ -> }
     ): DedupStageResult? {
         val filterModelDef = modelResolver.resolve(runConfig, PipelineStage.FILTER)
@@ -367,7 +369,7 @@ class LlmPipeline(
         // Dedup retries internally (see TopicDedupFilter). If it still fails, we deliberately let the
         // exception propagate to fail the episode rather than silently composing un-deduped articles —
         // skipping dedup can produce a low-quality episode that repeats recently-covered topics.
-        val dedupResult = topicDedupFilter.filter(eligible, history, podcast.userId, dedupModelDef, episodeId)
+        val dedupResult = topicDedupFilter.filter(eligible, history, podcast.userId, dedupModelDef, episodeId, jsonAnswerCaller)
 
         if (dedupResult.filteredArticles.isEmpty()) {
             log.info("[LLM] All articles filtered as duplicates for podcast '{}' ({}) — skipping briefing generation", podcast.name, podcast.id)

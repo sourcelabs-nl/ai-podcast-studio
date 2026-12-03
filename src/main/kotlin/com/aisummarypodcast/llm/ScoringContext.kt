@@ -14,5 +14,7 @@ package com.aisummarypodcast.llm
  */
 data class ScoringContext(
     val sourceLabels: Map<String, String> = emptyMap(),
-    val episodeId: Long? = null
+    val episodeId: Long? = null,
+    /** Replaces the regular retrying call when set; only the graph sandbox sets it. */
+    val jsonAnswerCaller: JsonAnswerCaller? = null
 )

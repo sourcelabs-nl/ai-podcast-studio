@@ -32,12 +32,13 @@ class EpisodeGraphAgentFactoryTest {
     private val llmPipeline = mockk<LlmPipeline>()
     private val agentWebResearch = mockk<AgentWebResearch>()
     private val agentScriptGenerator = mockk<AgentScriptGenerator>()
+    private val agentJsonAnswerCaller = mockk<AgentJsonAnswerCaller>()
     private val episodeService = mockk<EpisodeService>(relaxed = true)
     private val windowResolver = mockk<EpisodeWindowResolver>()
     private val articleRepository = mockk<ArticleRepository>()
     // The in-memory store keeps this test free of a database; the application uses SqliteCheckpointStore.
     private val checkpointStore = InMemoryCheckpointStore()
-    private val factory = EpisodeGraphAgentFactory(llmPipeline, agentWebResearch, agentScriptGenerator, episodeService, windowResolver, articleRepository, checkpointStore)
+    private val factory = EpisodeGraphAgentFactory(llmPipeline, agentWebResearch, agentScriptGenerator, agentJsonAnswerCaller, episodeService, windowResolver, articleRepository, checkpointStore)
 
     private val podcast = mockk<Podcast>(relaxed = true)
     private val runConfig = mockk<RunConfig>()
@@ -56,8 +57,8 @@ class EpisodeGraphAgentFactoryTest {
         every { articleRepository.findAllById(listOf(11L)) } returns listOf(article)
         every { episodeService.findLinkedArticlesAndTopics(EPISODE_ID) } returns
             LinkedArticlesResult(listOf(article), listOf("Topic A"), mapOf(11L to "Topic A"))
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID) } returns listOf(article)
-        coEvery { llmPipeline.dedup(listOf(article), podcast, runConfig, EPISODE_ID) } returns dedupResult
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID, agentJsonAnswerCaller, any()) } returns listOf(article)
+        coEvery { llmPipeline.dedup(listOf(article), podcast, runConfig, EPISODE_ID, agentJsonAnswerCaller, any()) } returns dedupResult
         coEvery { llmPipeline.compose(any(), podcast, match { it.webResearch === agentWebResearch && it.scriptGenerator === agentScriptGenerator }, any()) } returns composeResult
     }
 
@@ -74,18 +75,18 @@ class EpisodeGraphAgentFactoryTest {
 
     @Test
     fun `a run with nothing selected, including a tripped cost gate, deletes its episode and stops`() {
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID) } returns null
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID, agentJsonAnswerCaller, any()) } returns null
 
         val output = factory.build(context).result(GraphRunInput(EPISODE_ID), run).output()
 
         assertEquals(GraphRunOutput(EPISODE_ID, GraphRunStatus.NOTHING_TO_COMPOSE), output)
         verify { episodeService.deleteGeneratingEpisode(EPISODE_ID) }
-        coVerify(exactly = 0) { llmPipeline.dedup(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { llmPipeline.dedup(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `a run whose articles are all duplicates deletes its episode without composing`() {
-        coEvery { llmPipeline.dedup(listOf(article), podcast, runConfig, EPISODE_ID) } returns null
+        coEvery { llmPipeline.dedup(listOf(article), podcast, runConfig, EPISODE_ID, agentJsonAnswerCaller, any()) } returns null
 
         val output = factory.build(context).result(GraphRunInput(EPISODE_ID), run).output()
 
@@ -102,21 +103,21 @@ class EpisodeGraphAgentFactoryTest {
         val output = factory.build(context).result(GraphRunInput(EPISODE_ID), run).output()
 
         assertEquals(GraphRunStatus.COMPLETED, output.status)
-        coVerify(exactly = 1) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any()) }
-        coVerify(exactly = 1) { llmPipeline.dedup(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { llmPipeline.dedup(any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 2) { llmPipeline.compose(any(), any(), any(), any()) }
     }
 
     @Test
     fun `dedup receives the selected articles in selection order whatever order the database returns`() {
         val second = mockk<Article>(relaxed = true) { every { id } returns 12L }
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID) } returns listOf(article, second)
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID, agentJsonAnswerCaller, any()) } returns listOf(article, second)
         every { articleRepository.findAllById(listOf(11L, 12L)) } returns listOf(second, article)
-        coEvery { llmPipeline.dedup(any(), podcast, runConfig, EPISODE_ID) } returns null
+        coEvery { llmPipeline.dedup(any(), podcast, runConfig, EPISODE_ID, agentJsonAnswerCaller, any()) } returns null
 
         factory.build(context).result(GraphRunInput(EPISODE_ID), run)
 
-        coVerify { llmPipeline.dedup(listOf(article, second), podcast, runConfig, EPISODE_ID) }
+        coVerify { llmPipeline.dedup(listOf(article, second), podcast, runConfig, EPISODE_ID, agentJsonAnswerCaller, any()) }
     }
 
     @Test

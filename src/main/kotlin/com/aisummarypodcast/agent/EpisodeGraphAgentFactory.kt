@@ -37,6 +37,7 @@ class EpisodeGraphAgentFactory(
     private val llmPipeline: LlmPipeline,
     private val agentWebResearch: AgentWebResearch,
     private val agentScriptGenerator: AgentScriptGenerator,
+    private val agentJsonAnswerCaller: AgentJsonAnswerCaller,
     private val episodeService: EpisodeService,
     private val episodeWindowResolver: EpisodeWindowResolver,
     private val articleRepository: ArticleRepository,
@@ -48,7 +49,9 @@ class EpisodeGraphAgentFactory(
 
         val select = node<GraphRunInput, SelectedArticles>("select") { input ->
             val eligible = runBlocking {
-                llmPipeline.aggregateScoreAndFilter(context.podcast, context.runConfig, context.window, input.episodeId)
+                llmPipeline.aggregateScoreAndFilter(
+                    context.podcast, context.runConfig, context.window, input.episodeId, jsonAnswerCaller = agentJsonAnswerCaller
+                )
             }
             SelectedArticles(input.episodeId, eligible.orEmpty().mapNotNull { it.id })
         }
@@ -56,7 +59,7 @@ class EpisodeGraphAgentFactory(
         val dedup = node<SelectedArticles, DedupedEpisode>("dedup") { selected ->
             val eligible = loadInOrder(selected.articleIds)
             val result = runBlocking {
-                llmPipeline.dedup(eligible, context.podcast, context.runConfig, selected.episodeId)
+                llmPipeline.dedup(eligible, context.podcast, context.runConfig, selected.episodeId, jsonAnswerCaller = agentJsonAnswerCaller)
             }
             if (result != null) episodeService.saveDedupResults(currentEpisode(selected.episodeId), result)
             DedupedEpisode(selected.episodeId, hasArticles = result != null)

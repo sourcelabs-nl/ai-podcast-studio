@@ -91,9 +91,9 @@ class PipelineRunner(
     ): RunResult {
         val podcast = spec.podcast
         val isRetry = spec.purpose == RunPurpose.RETRY
-        val eligible = llmPipeline.aggregateScoreAndFilter(podcast, config, window, episode.id, onProgress)
+        val eligible = llmPipeline.aggregateScoreAndFilter(podcast, config, window, episode.id, onProgress = onProgress)
             ?: return nothingSelected(spec, episode, "No eligible articles for retry in window $window")
-        val dedupResult = llmPipeline.dedup(eligible, podcast, config, episode.id, onProgress)
+        val dedupResult = llmPipeline.dedup(eligible, podcast, config, episode.id, onProgress = onProgress)
             ?: return nothingSelected(spec, episode, "All articles filtered as duplicates during retry")
 
         episodeService.saveDedupResults(episode, dedupResult)

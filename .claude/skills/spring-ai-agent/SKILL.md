@@ -64,6 +64,11 @@ Each rule below says how it was established: **verified** (a test in this reposi
 - Without `instructions(...)` the agent sends no system message, so a first call of `[UserMessage(prompt)]` with the same options has the same LLM cache key as the regular `ChatClient` call. **Verified** (prompt asserted in the test).
 - A node's exception reaches the caller as `RunException`. Rethrow its cause so the caller sees the stage's own failure message. **Verified.**
 
+- A `ModelCallInterceptor` sees each model call and can call `jp.proceed` again with a changed `Prompt`, so a parse-and-retry loop fits in it: parse inside, keep the parsed value on the interceptor (one instance per call), retry with the corrected user message. The parse that `ChatClientAgent` itself runs comes after the interceptor, so the stage's own parser must run inside it. **Verified** (`AgentJsonAnswerCallerTest`).
+- `ChatClientAgent.builder(chatClient).interceptor(...)` takes its options from the client's defaults: pass `chatClient.mutate().defaultOptions(options).build()`. **Verified.**
+- `ChatClient.responseEntity(converter)` appends `System.lineSeparator()` plus the converter's format to the user message (`ChatModelCallAdvisor`, spring-ai-client-chat 2.1.0). A path that calls `.chatResponse()` and converts by hand must append the same text, or the prompt and its cache key change. **Verified** (source, and `ArticleScoreSummarizerTest`).
+- Two beans of one interface (the regular implementation and the agent one) need `@Primary` on the regular one, or the context fails to start. Unit tests that build classes by hand do not catch it; `contextLoads` does. **Verified.**
+
 ## Cancellation
 
 - Agent runs block their thread. `withContext(Dispatchers.IO)` around `result()` never interrupts it, and `runBlocking` inside a node starts a Job that is not a child of the caller. Run the agent in `runInterruptible(Dispatchers.IO)`: cancelling the coroutine interrupts the thread, the node's `runBlocking` cancels its body, and the interrupt arrives wrapped in `RunException`. **Verified** (`EpisodeGraphRunnerTest`, `AgentWebResearchTest`).

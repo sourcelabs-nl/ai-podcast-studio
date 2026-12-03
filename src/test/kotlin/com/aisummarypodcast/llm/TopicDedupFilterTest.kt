@@ -33,7 +33,7 @@ class TopicDedupFilterTest {
     )
 
     private val filter = TopicDedupFilter(
-        mockk(), JsonMapper.builder().build(), testRetryRegistry(), appProperties, mockk()
+        mockk(), JsonMapper.builder().build(), RetryingJsonAnswerCaller(testRetryRegistry()), appProperties, mockk()
     )
 
     private fun article(id: Long, title: String, summary: String = "Summary of $title") = Article(
@@ -389,15 +389,15 @@ class TopicDedupFilterTest {
 
     @Test
     fun `the first attempt sends the prompt unchanged`() {
-        assertEquals("PROMPT", filter.promptForAttempt("PROMPT", 1))
+        assertEquals("PROMPT", promptForAttempt("PROMPT", 1))
     }
 
     @Test
     fun `a retry escalates the prompt so it is never replayed from cache`() {
         // CachingChatModel keys on prompt text: a byte-identical retry would replay the cached
         // unparseable answer instead of calling the model.
-        val second = filter.promptForAttempt("PROMPT", 2)
-        val third = filter.promptForAttempt("PROMPT", 3)
+        val second = promptForAttempt("PROMPT", 2)
+        val third = promptForAttempt("PROMPT", 3)
 
         assertTrue(second.startsWith("PROMPT"))
         assertTrue(second.contains("Retry 2"))
@@ -493,4 +493,7 @@ class TopicDedupFilterTest {
 
         assertTrue(prompt.contains("is a CONTINUATION, not a NEW release"))
     }
+
+    private fun promptForAttempt(prompt: String, attempt: Int): String =
+        JsonAnswerRequest<Unit>(mockk(), prompt, mockk(), "test", {}, filter::jsonOnlyCorrection).promptForAttempt(attempt)
 }
