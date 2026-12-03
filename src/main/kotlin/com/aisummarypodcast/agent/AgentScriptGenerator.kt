@@ -58,7 +58,9 @@ class AgentScriptGenerator(
             // The node's own failure (rejected script, provider error) is the episode's failure.
             throw e.cause ?: e
         }
-        val usage = accessor.responses.map(TokenUsage::fromChatResponse).fold(TokenUsage(0, 0), TokenUsage::plus)
+        // reduce, not fold from TokenUsage(0, 0): a zero seed carries no reported cost, and plus
+        // drops the reported cost when either part lacks one.
+        val usage = accessor.responses.map(TokenUsage::fromChatResponse).reduce(TokenUsage::plus)
         return GeneratedScript(script, usage)
     }
 

@@ -12,6 +12,7 @@ import com.aisummarypodcast.llm.LlmCallAttribution
 import com.aisummarypodcast.llm.PipelineStage
 import com.aisummarypodcast.llm.ResolvedModel
 import com.aisummarypodcast.llm.TaggedComposeRequest
+import com.aisummarypodcast.llm.TokenUsage
 import com.aisummarypodcast.llm.TopicOrderExtractor
 import com.aisummarypodcast.store.Podcast
 import com.aisummarypodcast.store.PodcastStyle
@@ -57,10 +58,21 @@ class AgentScriptGeneratorTest {
     private val valid = "<interviewer>What happened?</interviewer><expert>o5 shipped.</expert>"
     private val untagged = "What happened? o5 shipped."
 
-    private fun response(text: String) = ChatResponse(
+    private fun response(text: String, reportedCostUsd: Double? = null) = ChatResponse(
         listOf(Generation(AssistantMessage(text))),
-        ChatResponseMetadata.builder().usage(DefaultUsage(100, 50)).build()
+        ChatResponseMetadata.builder().usage(DefaultUsage(100, 50))
+            .apply { if (reportedCostUsd != null) keyValue(TokenUsage.REPORTED_COST_METADATA_KEY, reportedCostUsd) }
+            .build()
     )
+
+    @Test
+    fun `the provider-reported cost of every attempt is summed into the script's usage`() = runTest {
+        every { chatModel.call(any<Prompt>()) } returnsMany listOf(response(untagged, 0.004), response(valid, 0.007))
+
+        val generated = generator.generate(request)
+
+        assertEquals(0.011, generated.usage.reportedCostUsd!!, 1e-9)
+    }
 
     @Test
     fun `a valid first script is returned after one call with the compose prompt and model`() = runTest {
