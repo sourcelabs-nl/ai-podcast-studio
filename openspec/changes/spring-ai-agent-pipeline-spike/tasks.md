@@ -24,9 +24,9 @@
 
 ## 4. Run selection
 
-- [ ] 4.1 Add the `orchestrator` flag to the run request and route `graph` to `EpisodeGraphAgent`.
-- [ ] 4.2 Accept the flag only for sandbox runs and reject it for every other run.
-- [ ] 4.3 Test the rejection for a non-sandbox run, the default path without the flag, and that a graph run does not publish.
+- [x] 4.1 Add `EpisodeGraphController` with start, resume and review endpoints (202, background run in `EpisodeGraphRunner`'s own scope).
+- [x] 4.2 Make every graph run a sandbox run by construction, and accept resume and review only for an experiment episode with a graph checkpoint (409 otherwise, via `PodcastExceptionHandler`).
+- [x] 4.3 Test the endpoints (202, 404 for a foreign podcast or episode, 409 for a wrong episode) and the runner's guards.
 
 ## 5. Measure orchestration
 

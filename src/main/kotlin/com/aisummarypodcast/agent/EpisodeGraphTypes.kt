@@ -2,7 +2,10 @@ package com.aisummarypodcast.agent
 
 import com.aisummarypodcast.llm.RunConfig
 import com.aisummarypodcast.podcast.EpisodeWindow
+import com.aisummarypodcast.store.Episode
 import com.aisummarypodcast.store.Podcast
+import org.springframework.ai.agent.AgentRunResult
+import org.springframework.ai.agent.graph.GraphAgent
 
 /**
  * What a graph run needs that stays the same for the whole run. Nodes capture it rather than pass it
@@ -53,3 +56,9 @@ sealed interface GraphRunResult {
     /** The run paused after finalize; [EpisodeGraphRunner.review] resumes it. */
     data class AwaitingReview(val episodeId: Long) : GraphRunResult
 }
+
+/** How a validated run calls the agent: start, or resume with an answer. */
+typealias GraphCall = (GraphAgent<GraphRunInput, GraphRunOutput>) -> AgentRunResult<GraphRunOutput>
+
+/** A validated graph run, ready to execute now or in the background. */
+class PreparedGraphRun(val context: EpisodeGraphContext, val episode: Episode, val call: GraphCall)

@@ -4,7 +4,9 @@ import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.llm.ProviderPreferences
 import com.aisummarypodcast.llm.RunConfig
 import com.aisummarypodcast.podcast.EpisodeService
+import com.aisummarypodcast.podcast.EpisodeStatusNotAllowedException
 import com.aisummarypodcast.podcast.EpisodeWindow
+import com.aisummarypodcast.podcast.EpisodeWindowResolver
 import com.aisummarypodcast.store.Episode
 import com.aisummarypodcast.store.EpisodePurpose
 import com.aisummarypodcast.store.EpisodeStatus
@@ -18,15 +20,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.ai.agent.AgentRunResult
 import org.springframework.ai.agent.InteractionRequiredException
+import org.springframework.ai.agent.ResumeState
 import org.springframework.ai.agent.RunException
+import org.springframework.ai.agent.checkpoint.CheckpointStore
 import org.springframework.ai.agent.graph.GraphAgent
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.KotlinModule
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class EpisodeGraphRunnerTest {
 
@@ -35,27 +42,37 @@ class EpisodeGraphRunnerTest {
     private val appProperties = mockk<AppProperties>()
     private val agentFactory = mockk<EpisodeGraphAgentFactory>()
     private val episodeService = mockk<EpisodeService>(relaxed = true)
-    private val runner = EpisodeGraphRunner(agentFactory, episodeService, appProperties, jsonMapper)
+    private val windowResolver = mockk<EpisodeWindowResolver>()
+    private val checkpointStore = mockk<CheckpointStore>()
+    private val runner = EpisodeGraphRunner(agentFactory, episodeService, windowResolver, checkpointStore, appProperties, jsonMapper)
     private val podcast = mockk<Podcast>(relaxed = true)
     private val agent = mockk<GraphAgent<GraphRunInput, GraphRunOutput>>()
     private val window = EpisodeWindow(Instant.parse("2026-12-02T00:00:00Z"), Instant.parse("2026-12-03T00:00:00Z"))
+    private val run = EpisodeGraphRunner.runIdentificationOf(EPISODE_ID)
+
+    @BeforeEach
+    fun setUp() {
+        every { checkpointStore.getLatestSnapshot(run) } returns mockk<ResumeState>()
+    }
 
     @AfterEach
     fun tearDown() = unmockkObject(RunConfig.Companion)
 
-    private fun episode(status: EpisodeStatus, runConfigJson: String? = jsonMapper.writeValueAsString(runConfig)) =
-        mockk<Episode>(relaxed = true) {
-            every { id } returns EPISODE_ID
-            every { this@mockk.status } returns status
-            every { windowStart } returns window.startIso
-            every { windowEnd } returns window.end.toString()
-            every { this@mockk.runConfigJson } returns runConfigJson
-        }
+    private fun episode(
+        status: EpisodeStatus,
+        purpose: EpisodePurpose = EpisodePurpose.EXPERIMENT,
+        runConfigJson: String? = jsonMapper.writeValueAsString(runConfig)
+    ) = Episode(
+        id = EPISODE_ID, podcastId = "p1", generatedAt = "now", scriptText = "", status = status, purpose = purpose,
+        windowStart = window.startIso, windowEnd = window.end.toString(), runConfigJson = runConfigJson
+    )
 
     private fun agentFails(cause: Throwable) {
         every { agentFactory.build(any()) } returns agent
-        every { agent.result(any(), any()) } throws RunException(EpisodeGraphRunner.runIdentificationOf(EPISODE_ID), cause)
+        every { agent.result(any(), any()) } throws RunException(run, cause)
     }
+
+    private fun agentReturns(output: GraphRunOutput) = mockk<AgentRunResult<GraphRunOutput>> { every { output() } returns output }
 
     @Test
     fun `start creates an experiment episode that leaves the schedule alone and runs it under the episode's run id`() = runTest {
@@ -64,8 +81,7 @@ class EpisodeGraphRunnerTest {
         every { episodeService.createGeneratingEpisode(podcast, window, updateLastGenerated = false) } returns episode(EpisodeStatus.GENERATING)
         val output = GraphRunOutput(EPISODE_ID, GraphRunStatus.COMPLETED)
         every { agentFactory.build(EpisodeGraphContext(podcast, EPISODE_ID, window, runConfig)) } returns agent
-        every { agent.result(GraphRunInput(EPISODE_ID), EpisodeGraphRunner.runIdentificationOf(EPISODE_ID)) } returns
-            mockk<AgentRunResult<GraphRunOutput>> { every { output() } returns output }
+        every { agent.result(GraphRunInput(EPISODE_ID), run) } returns agentReturns(output)
 
         val result = runner.start(podcast, window)
 
@@ -75,37 +91,41 @@ class EpisodeGraphRunnerTest {
 
     @Test
     fun `resume rejects an episode that did not fail`() = runTest {
-        every { episodeService.findById(EPISODE_ID) } returns episode(EpisodeStatus.GENERATED)
+        val error = assertThrows<EpisodeStatusNotAllowedException> { runner.resume(podcast, episode(EpisodeStatus.GENERATED)) }
 
-        val error = assertThrows<IllegalArgumentException> { runner.resume(podcast, EPISODE_ID) }
-
-        assertEquals("Only a failed graph run resumes, episode $EPISODE_ID is GENERATED", error.message)
+        assertEquals("Episode $EPISODE_ID is GENERATED, not FAILED", error.message)
         verify(exactly = 0) { episodeService.resetForRetry(any()) }
     }
 
     @Test
-    fun `resume rejects an unknown episode`() = runTest {
-        every { episodeService.findById(EPISODE_ID) } returns null
+    fun `resume rejects a regular episode, so it never ends up in the graph`() = runTest {
+        assertThrows<EpisodeStatusNotAllowedException> {
+            runner.resume(podcast, episode(EpisodeStatus.FAILED, purpose = EpisodePurpose.SCHEDULED))
+        }
+        verify(exactly = 0) { agentFactory.build(any()) }
+    }
 
-        assertThrows<IllegalArgumentException> { runner.resume(podcast, EPISODE_ID) }
+    @Test
+    fun `resume rejects an experiment episode without a graph checkpoint`() = runTest {
+        every { checkpointStore.getLatestSnapshot(run) } returns null
+
+        assertThrows<EpisodeStatusNotAllowedException> { runner.resume(podcast, episode(EpisodeStatus.FAILED)) }
+        verify(exactly = 0) { agentFactory.build(any()) }
     }
 
     @Test
     fun `resume rejects an episode without a recorded run configuration`() = runTest {
-        every { episodeService.findById(EPISODE_ID) } returns episode(EpisodeStatus.FAILED, runConfigJson = null)
-
-        assertThrows<IllegalStateException> { runner.resume(podcast, EPISODE_ID) }
+        assertThrows<IllegalStateException> { runner.resume(podcast, episode(EpisodeStatus.FAILED, runConfigJson = null)) }
         verify(exactly = 0) { episodeService.resetForRetry(any()) }
     }
 
     @Test
     fun `a failed graph run marks its episode failed and reports the cause`() = runTest {
         val failed = episode(EpisodeStatus.FAILED)
-        every { episodeService.findById(EPISODE_ID) } returns failed
         every { episodeService.resetForRetry(failed) } returns failed
         agentFails(IllegalStateException("provider down"))
 
-        val result = runner.resume(podcast, EPISODE_ID)
+        val result = runner.resume(podcast, failed)
 
         assertEquals(GraphRunResult.Failed(EPISODE_ID, "provider down"), result)
         verify { episodeService.failEpisode(podcast, "provider down", failed) }
@@ -115,24 +135,21 @@ class EpisodeGraphRunnerTest {
     @Test
     fun `a cancelled graph run propagates the cancellation and does not fail its episode`() = runTest {
         val failed = episode(EpisodeStatus.FAILED)
-        every { episodeService.findById(EPISODE_ID) } returns failed
         every { episodeService.resetForRetry(failed) } returns failed
         agentFails(CancellationException("shutting down"))
 
-        assertThrows<CancellationException> { runner.resume(podcast, EPISODE_ID) }
+        assertThrows<CancellationException> { runner.resume(podcast, failed) }
         verify(exactly = 0) { episodeService.failEpisode(any(), any(), any()) }
     }
 
     @Test
     fun `a run that pauses for review reports that it awaits review and is not failed`() = runTest {
         val failed = episode(EpisodeStatus.FAILED)
-        every { episodeService.findById(EPISODE_ID) } returns failed
         every { episodeService.resetForRetry(failed) } returns failed
         every { agentFactory.build(any()) } returns agent
-        every { agent.result(any(), any()) } throws
-            InteractionRequiredException(ReviewRequest(EPISODE_ID), EpisodeGraphRunner.runIdentificationOf(EPISODE_ID), "review")
+        every { agent.result(any(), any()) } throws InteractionRequiredException(ReviewRequest(EPISODE_ID), run, "review")
 
-        val result = runner.resume(podcast, EPISODE_ID)
+        val result = runner.resume(podcast, failed)
 
         assertEquals(GraphRunResult.AwaitingReview(EPISODE_ID), result)
         verify(exactly = 0) { episodeService.failEpisode(any(), any(), any()) }
@@ -143,24 +160,56 @@ class EpisodeGraphRunnerTest {
 
     @Test
     fun `review resumes the paused run with the reviewer's decision`() = runTest {
-        every { episodeService.findById(EPISODE_ID) } returns episode(EpisodeStatus.PENDING_REVIEW)
         every { agentFactory.build(any()) } returns agent
         val output = GraphRunOutput(EPISODE_ID, GraphRunStatus.APPROVED)
-        every { agent.resumeResult(EpisodeGraphRunner.runIdentificationOf(EPISODE_ID), ReviewDecision(true)) } returns
-            mockk<AgentRunResult<GraphRunOutput>> { every { output() } returns output }
+        every { agent.resumeResult(run, ReviewDecision(true)) } returns agentReturns(output)
 
-        val result = runner.review(podcast, EPISODE_ID, approved = true)
+        val result = runner.review(podcast, episode(EpisodeStatus.PENDING_REVIEW), approved = true)
 
         assertEquals(GraphRunResult.Finished(output), result)
     }
 
     @Test
     fun `review rejects an episode that is not awaiting review`() = runTest {
-        every { episodeService.findById(EPISODE_ID) } returns episode(EpisodeStatus.GENERATED)
+        val error = assertThrows<EpisodeStatusNotAllowedException> {
+            runner.review(podcast, episode(EpisodeStatus.GENERATED), approved = true)
+        }
 
-        val error = assertThrows<IllegalArgumentException> { runner.review(podcast, EPISODE_ID, approved = true) }
+        assertEquals("Episode $EPISODE_ID is GENERATED, not PENDING_REVIEW", error.message)
+        verify(exactly = 0) { agentFactory.build(any()) }
+    }
 
-        assertEquals("Episode $EPISODE_ID is GENERATED, not awaiting review", error.message)
+    @Test
+    fun `a second request for an episode whose run is still in flight is a conflict`() {
+        val failed = episode(EpisodeStatus.FAILED)
+        every { episodeService.resetForRetry(failed) } returns failed
+        every { agentFactory.build(any()) } returns agent
+        val running = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        every { agent.result(any(), any()) } answers {
+            running.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            agentReturns(GraphRunOutput(EPISODE_ID, GraphRunStatus.COMPLETED))
+        }
+
+        runner.resumeInBackground(podcast, failed)
+        running.await(5, TimeUnit.SECONDS)
+        val error = assertThrows<EpisodeStatusNotAllowedException> { runner.resumeInBackground(podcast, failed) }
+        release.countDown()
+
+        assertEquals("Episode $EPISODE_ID already has a graph run in progress", error.message)
+    }
+
+    @Test
+    fun `a start whose run configuration cannot be recorded fails its episode at once`() = runTest {
+        mockkObject(RunConfig.Companion)
+        every { RunConfig.resolve(appProperties, podcast, null) } returns runConfig
+        val generating = episode(EpisodeStatus.GENERATING)
+        every { episodeService.createGeneratingEpisode(podcast, window, updateLastGenerated = false) } returns generating
+        every { episodeService.recordRun(any(), any(), any()) } throws IllegalStateException("database busy")
+
+        assertThrows<IllegalStateException> { runner.start(podcast, window) }
+        verify { episodeService.failEpisode(podcast, "database busy", generating) }
         verify(exactly = 0) { agentFactory.build(any()) }
     }
 
