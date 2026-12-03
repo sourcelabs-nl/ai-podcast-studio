@@ -33,4 +33,4 @@ The consequence is that pace cues are not free colour: an episode that carries
 them on several turns runs minutes longer for no gain the listener asked for.
 See the archived change `drop-pace-reducing-directions` for what was removed.
 
-Related: [[unanchored-opening-cues]]
+Related: [[unanchored-opening-cues]], [[reasoning-directions]]

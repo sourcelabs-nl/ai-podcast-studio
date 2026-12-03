@@ -9,17 +9,16 @@ generated:
   at: 2026-09-30T00:00:00Z
 method: >
   Three runs against the live APIs from this project's OPENROUTER_API_KEY.
-  (3) 300 random scored articles from September 2026, each put through Jev as
-  a relevance gate reading the title plus the first 0, 300, 800, 2,000 or 6,000
-  characters of the body, or the whole body, against the stored score as the
-  reference. The first two runs:
   (1) 40 articles drawn from the last 8 episodes via the REST API, each put
   through the current combined scoring prompt and through the split
   (Jev decisions + summary-only chat call), with the arm order alternated per
   article and both chat arms sending the real OpenRouterRouting extra body
   (fp8 floor, require_parameters, reasoning effort "none", exclude). (2) 80
   articles, 40 above and 40 below the relevance threshold, scored by Jev alone
-  to test it as a pre-filter. Cost read from each response's own usage.cost,
+  to test it as a pre-filter. (3) 300 random scored articles from September
+  2026, each put through Jev as a relevance gate reading the title plus the first
+  0, 300, 800, 2,000 or 6,000 characters of the body, or the whole body, against
+  the stored score as the reference. Cost read from each response's own usage.cost,
   latency measured around the HTTP call.
 model_version: typesafe/jev-1.13-20260917
 stale_after: 2026-12-21T00:00:00Z

@@ -23,3 +23,5 @@ hypothesis to re-measure, not a fact.
   Read when a name is mispronounced in a rendered episode, or deciding how to fix a pronunciation.
 - [An unlisted sound tag becomes a steering instruction](unlisted-sound-tags.md)  
   Read when a turn's delivery turns strange partway through, or adding a new sound tag.
+- [Reasoning directs almost every chunk, and a role context only partly restrains it](reasoning-directions.md)  
+  Read when deciding whether to enable Inworld Reasoning, or tuning the reasoningContext it reads.
