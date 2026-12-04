@@ -15,6 +15,6 @@
 ## 3. Verify
 
 - [x] 3.1 Full test suite green.
-- [ ] 3.2 Live: a manual run with audio, a crash during compose and a retry, an experiment.
-- [ ] 3.3 UI check through a subagent with Playwright: generate, progress, review, retry, experiments.
-- [ ] 3.4 Update the `spring-ai-agent` skill and the knowledge entry.
+- [x] 3.2 Live: a manual run with audio, a crash during compose and a retry, an experiment.
+- [x] 3.3 UI check through a subagent with Playwright: generate, progress, review, retry, experiments.
+- [x] 3.4 Update the `spring-ai-agent` skill and the knowledge entry.

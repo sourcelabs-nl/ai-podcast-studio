@@ -1,8 +1,8 @@
 ---
 okf_version: "0.2"
 type: experiment
-title: The Spring AI Agent graph pipeline matches the PipelineRunner on quality and adds resume, but saves no code
-answers: deciding whether to migrate or extend the graph agent pipeline, or asking what the Spring AI Agent framework replaces and what it leaves to us
+title: The Spring AI Agent graph pipeline matches the old PipelineRunner on quality, adds resume, and costs about 620 more lines of main code
+answers: asking why the production pipeline runs as a Spring AI Agent graph, what the migration measured and cost in code, or what the framework replaces and what it leaves to us
 status: draft
 generated:
   by: claude-sonnet-5-5
@@ -12,19 +12,23 @@ method: >
   2.1.0). A/B through the experiments API on the article set of episode 337, two
   runs per variant, LLM cache bypassed, all four runs reached the model. Crash test
   with kill -9 during compose, startup marking the episode FAILED, then
-  POST /graph-runs/{id}/resume. Figures read from the comparison endpoint and the
-  episode rows on 2026-12-03 and 2026-12-04.
+  POST /graph-runs/{id}/resume. Production verification on 2026-12-04 by a manual
+  run (episode 350) and kill tests during TTS (351) and research (352) followed by a
+  retry. Code size from `git diff --shortstat origin/main...HEAD -- src/main`.
+  Figures read from the comparison endpoint and the episode rows on 2026-12-03 and
+  2026-12-04.
 model_version: Spring AI Agent 0.8.0, Spring AI 2.1.0, 2026-12-04
 stale_after: 2027-03-04T00:00:00Z
 ---
 
-# The Spring AI Agent graph pipeline matches the PipelineRunner on quality and adds resume, but saves no code
+# The Spring AI Agent graph pipeline matches the old PipelineRunner on quality, adds resume, and costs about 620 more lines of main code
 
 The coding rules for the framework are in the project skill
-`.claude/skills/spring-ai-agent/SKILL.md`. The change is
-`openspec/changes/spring-ai-agent-pipeline-spike/`.
+`.claude/skills/spring-ai-agent/SKILL.md`. The spike is the OpenSpec change
+`spring-ai-agent-pipeline-spike` and the production migration is
+`graph-production-pipeline`, both in `openspec/changes/archive/`.
 
-**Varied:** the pipeline implementation. Baseline is the `PipelineRunner`. The
+**Varied:** the pipeline implementation. Baseline is the old `PipelineRunner`. The
 variant is the graph agents: a research agent (tool loop over Tavily) and a compose
 validation loop.
 **Held fixed:** article set (episode 337), models, prompts.
@@ -70,15 +74,38 @@ and is not comparable with the A/B.
 
 ## Code size
 
-The agent package added about 1,000 lines of main code while the old path (about
-620 lines) remained. The framework replaces only the loops: retry, tool loop and
-validation loop. It does not replace the domain logic: prompts, validation, cost,
-attribution and the cache. It adds glue: a model accessor, `RunException`
-unwrapping, interrupts and a checkpoint store. There is no code saving. The gains
-are checkpoints and resume, the review interrupt and agentic research.
+The final delta against `origin/main` is 33 files changed in `src/main`, 1,197
+insertions and 573 deletions (net +624 lines), and 1,052 insertions and 484
+deletions in `src/test`. The old research planner, tagged script generator and
+role-tag advisor are gone, and the spike's `/graph-runs` endpoints and graph runner
+were removed once every run type moved onto one graph. The graph factory and its types
+(about 480 lines), the checkpoint store, the research agent, the compose agent and
+the search tool make up most of the added code.
+
+The agent caller for scoring and dedup was kept out of production: both stages stay
+on `RetryingJsonAnswerCaller`, because the agent caller retries an unparseable
+answer but not a provider error. The framework replaces only the loops (tool loop
+and validation loop). It does not replace the domain logic: prompts, validation,
+cost, attribution and the cache. It adds glue: a model accessor, `RunException`
+unwrapping and a checkpoint store. The gains are checkpoints and resume and
+agentic research, not less code.
+
+## Production verification
+
+Checked on 2026-12-04.
+
+- Episode 350: a manual run reached GENERATED and its checkpoint was removed.
+- Episode 351: killed during TTS, then retried. It resumed at POST_COMPOSE with no
+  new dedup, research or compose call.
+- Episode 352: killed during research, then retried. Dedup did not run again.
+  Research ran again (4 calls), because a node is checkpointed only when it
+  completes.
+- The dashboard showed no console errors.
 
 ## Decision
 
 On 2026-12-04 the user decided to migrate the production pipeline to the graph
-agents. See also [[pipeline-experiments-2026-09]] for the earlier runner experiments
-and [[evaluation-run-cache-bypass]] for the cache bypass.
+agents, and the migration is done: every run type runs as one checkpointed graph
+and the spike's sandbox-only graph orchestrator is gone. Review is status-based,
+with no interrupt. See also [[pipeline-experiments-2026-09]] for the earlier runner
+experiments and [[evaluation-run-cache-bypass]] for the cache bypass.

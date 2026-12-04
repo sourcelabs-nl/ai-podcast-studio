@@ -30,10 +30,10 @@
 
 ## 5. Measure orchestration
 
-- [ ] 5.0 Check that every LLM call of the graph run has an `llm_call` row with the episode id.
-- [ ] 5.1 Run the same window twice in the sandbox (runner, then graph). Compare `llm_call` cost, duration, script and lines of orchestration code.
+- [x] 5.0 Check that every LLM call of the graph run has an `llm_call` row with the episode id.
+- [x] 5.1 Run the same window twice in the sandbox (runner, then graph). Compare `llm_call` cost, duration, script and lines of orchestration code.
 - [x] 5.2 Crash test: kill the process during compose, resume, and count the repeated work.
-- [ ] 5.3 Record the results in `knowledge/` with `/kb-add`.
+- [x] 5.3 Record the results in `knowledge/` with `/kb-add`.
 
 ## 6. Research as a model graph
 
@@ -41,7 +41,7 @@
 - [x] 6.1 Implement the research step as a `modelGraphAgent` with Tavily as a tool in a `ToolCallLoop`, so the model chooses and refines queries.
 - [x] 6.2 Add a call budget for the loop: the tool caps searches, the agent's `GraphWalker.MAX_ITERATIONS` limits model calls to the query cap plus 2.
 - [x] 6.3 Test the budget stop, the `llm_call` attribution of every loop call, and cancellation of a run in flight.
-- [ ] 6.4 Live run of the research agent on a window with unprocessed articles; compare sources, searches, cost and duration with the planned research.
+- [x] 6.4 Live run of the research agent on a window with unprocessed articles; compare sources, searches, cost and duration with the planned research.
 
 ## 7. Compose as a model graph
 
@@ -49,17 +49,17 @@
 - [x] 7.2 Cap the validation loop: two corrections after the first attempt, shared with the advisor through `MAX_RETRIES`.
 - [x] 7.3 Decided against the optional tools: compose already receives the history and research in its prompt, and a tool round would bring back the second compose round the pre-compose research removed.
 - [x] 7.4 Test the loop back on a speaker-tag failure and the cap.
-- [ ] 7.5 Live run of the compose agent; compare script, attempts, cost and duration with the regular compose.
+- [x] 7.5 Live run of the compose agent; compare script, attempts, cost and duration with the regular compose.
 
 ## 8. Score, dedup and recap as typed agents
 
 - [x] 8.1 Implement score and dedup as a `ChatClientAgent` behind the `JsonAnswerCaller` seam; each stage keeps its own parser (dedup salvages truncated answers), so both paths parse identically. Recap is not converted: one free-text call with no retry, where an agent adds nothing.
 - [x] 8.2 Replace the prompt-mutating retry with a `ModelCallInterceptor` that still avoids a `CachingChatModel` replay.
 - [x] 8.3 Test the retry without a cache replay, prompt equivalence with the regular caller, and the format instructions.
-- [ ] 8.4 If the graph orchestrator is adopted: group the sandbox seams (`webResearch`, `scriptGenerator`, `jsonAnswerCaller`) into one object instead of a parameter each, and share the article-set recompose setup and source-episode guards with `PipelineRunner`/`ExperimentService`.
+- [x] 8.4 Superseded by `graph-production-pipeline`, which removed the sandbox seams. (If the graph orchestrator is adopted: group the sandbox seams (`webResearch`, `scriptGenerator`, `jsonAnswerCaller`) into one object instead of a parameter each, and share the article-set recompose setup and source-episode guards with `PipelineRunner`/`ExperimentService`.)
 
 ## 9. Measure steps
 
-- [ ] 9.1 Run the graph with agent steps and the runner on the same window. Compare the `ScriptJudge` score, research sources, and cost and duration per stage.
+- [x] 9.1 Run the graph with agent steps and the runner on the same window. Compare the `ScriptJudge` score, research sources, and cost and duration per stage.
 - [x] 9.0 Let a graph run recompose an existing episode's article set as an experiment episode of it, so it compares with regular experiment runs on the same articles.
-- [ ] 9.2 Record the results in `knowledge/` with `/kb-add`.
+- [x] 9.2 Record the results in `knowledge/` with `/kb-add`.

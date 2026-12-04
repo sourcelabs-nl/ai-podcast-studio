@@ -1,13 +1,13 @@
 ---
 name: spring-ai-agent
-description: Rules and verified behaviour of Spring AI Agent (org.springframework.experimental.ai, graph agents, checkpoints, interrupts, ModelGraphAgent, ChatClientAgent) in this project. Consult BEFORE writing or changing code that uses graphAgent, modelGraphAgent, ChatClientAgent, CheckpointFeature, CheckpointStore or interrupt, and when reviewing files under com.aisummarypodcast.agent.
+description: Rules and verified behaviour of Spring AI Agent (org.springframework.experimental.ai, graph agents, checkpoints, ModelGraphAgent, ChatClientAgent) in this project. Consult BEFORE writing or changing code that uses graphAgent, modelGraphAgent, ChatClientAgent, CheckpointFeature or CheckpointStore, and when reviewing files under com.aisummarypodcast.agent.
 ---
 
 # Spring AI Agent
 
 Experimental library, version 0.8.0, built on Spring AI 2.1.0, Spring Boot 4.2.0 and Jackson 3. Planned to merge into Spring AI 3.0 (May 2027). The API can change between 0.x releases: keep its use behind our own classes in `com.aisummarypodcast.agent`.
 
-Each rule below says how it was established: **verified** (a test in this repository asserts it), or **documented** (read in the library's README, DESIGN.md or sources, not yet tested here).
+Every episode run executes as one checkpointed graph. Each rule below says how it was established: **verified** (a test in this repository asserts it), or **documented** (read in the library's README, DESIGN.md or sources, not yet tested here).
 
 ## Setup
 
@@ -15,14 +15,21 @@ Each rule below says how it was established: **verified** (a test in this reposi
 - There is no Spring Boot starter and no auto-configuration. The library creates no beans: build agents yourself. **Documented.**
 - Kotlin DSL entry points live in `org.springframework.ai.agent.graph`: `graphAgent<I, O> { }` (no model) and `modelGraphAgent<I, O>(chatModel or modelAccessor) { }`. **Verified** (`graphAgent`).
 
+## The episode pipeline graph
+
+- `PipelineRunner` keeps its `RunSpec` contract. Every run type runs as one checkpointed graph, built by `agent/PipelineGraphFactory.kt` (node and edge types in `agent/PipelineGraphTypes.kt`). **Verified** (`PipelineRunnerTest`, live runs).
+- Start edges route to `select-window`, `select-focus`, `load-linked`, `load-article-set` or `finalize-existing`. Then come dedup, research, compose and one outcome step: `deliver`, `sandbox` or `rewrite-for-review`. `nothing-to-compose` deletes the placeholder episode, or fails the run on a retry. A preview is a one-node graph. **Verified.**
+- The run id is session `episode-pipeline`, key `episode-<id>`, so resuming needs no stored run id. **Verified.**
+- Review is status-based (`PENDING_REVIEW`, approved or discarded through the review API). The graph has no interrupt. A graph episode parked at a status the regular flow also uses is exposed to the regular endpoints, so guard those on the episode's purpose. **Verified.**
+
 ## Graphs
 
 - `node<I, O>(name) { input -> output }` runs arbitrary Kotlin. Capture services in the lambda. Chain with `start then a then b then end`. **Verified.**
-- Conditional edges are tested in the order they were added, so put the conditional exit before the plain edge: `transformingEdge(select, stop, { it.ids.isEmpty() }) { it.episodeId }` then `edge(select, next)`. **Verified** (`EpisodeGraphAgentFactoryTest`, nothing-to-compose paths).
+- Conditional edges are tested in the order they were added, so put the conditional exit before the plain edge: `transformingEdge(select, stop, { it.ids.isEmpty() }) { it.episodeId }` then `edge(select, next)`. **Verified** (nothing-to-compose paths).
 - Edge conditions and transformers must be pure, because resume replays them. **Documented.**
-- Graph nodes are synchronous. Call our `suspend` stages with `runBlocking` inside the node, and run the agent itself inside `withContext(Dispatchers.IO)`, so the blocking happens on an I/O thread. **Verified.**
-- Per-run values that never change (podcast, window, run configuration) are captured by the node lambdas through a context object, so they never land in a checkpoint. On resume, rebuild that context from the episode and build a fresh agent. **Verified** (`EpisodeGraphRunnerTest`).
-- Ids passed between nodes lose their order when reloaded with `findAllById`. Re-sort by the id list (`EpisodeGraphAgentFactory.loadInOrder`). **Verified.**
+- Graph nodes are synchronous. Call our `suspend` stages with `runBlocking` inside the node, and run the agent inside `runInterruptible(Dispatchers.IO)` (see Cancellation). **Verified.**
+- Per-run values that never change (podcast, window, run configuration) are captured by the node lambdas through a context object, so they never land in a checkpoint. On resume, rebuild that context from the episode and build a fresh agent. **Verified.**
+- Ids passed between nodes lose their order when reloaded with `findAllById`. Re-sort by the id list. **Verified.**
 - Cycles are allowed up to 100 iterations per agent. Fork/join edges are not supported: use `parallel(...)`. **Documented.**
 - Do not use `AgentNodes.parallel` / `parallel(...)` where tracing or logging context matters: it does not propagate ThreadLocals. A parallel node is also atomic for checkpoints: it re-runs as a whole. **Documented.**
 
@@ -30,25 +37,27 @@ Each rule below says how it was established: **verified** (a test in this reposi
 
 - Persist checkpoints with `SqliteCheckpointStore` (table `agent_checkpoint`, one row per run). Never use the library's `InMemoryCheckpointStore` or `FileCheckpointStore` in the application: they do not fit the database-backed, restart-safe model. **Verified** (`SqliteCheckpointStoreTest`).
 - Enable `CheckpointFeature(store)` on the top-level agent only; a subagent with its own CheckpointFeature fails. **Documented.**
-- A snapshot is saved after every completed node and deleted when the run succeeds. A failed run keeps it. **Verified.**
-- Resume a failed run by calling `agent.result(input, sameRunIdentification)` on a freshly built agent. It continues after the last completed node; completed nodes do not run again. **Verified.**
-- The step that was running when the run failed runs again on resume. Every node must be idempotent. **Verified** (the failing node runs twice).
-- A checkpoint is saved after each node, never inside one. Everything a node does runs again when the run resumes in it, so give expensive or paid work its own node: in `EpisodeGraphAgentFactory`, `research` is a node before `compose`, and a crash during compose resumes without researching again. A node's output lands in the checkpoint, so keep it a plain data class that Jackson can serialize. **Verified** (crash test: `kill -9` during compose, `POST /graph-runs/{id}/resume`).
-- After a crash, startup sets a `GENERATING` graph-run episode to `FAILED`, and `POST /graph-runs/{id}/resume` continues after the last completed node. A failed run needs no clean-up first. **Verified** (crash test, episode 346).
-- A failed run surfaces as `RunException`, which carries the `RunIdentification` (`getRunId()`) and the node's exception as its cause. **Verified.**
-- A `CancellationException` from a node also arrives wrapped in `RunException`. Rethrow the cause instead of failing the episode: the run did not fail, and its checkpoint lets it resume. **Verified** (`EpisodeGraphRunnerTest`).
-- Identify a run by its episode (`RunIdentification("episode-graph", "episode-<id>")`), so resuming needs no extra stored run id. **Verified.**
-- Node outputs are stored in the snapshot as JSON through the injected Spring `JsonMapper`, so they must be Jackson-serializable. Kotlin data classes round-trip. Pass ids and small values between nodes, never entities: the data already lives in the database and snapshots stay small. **Verified** (data class round trip).
+- A snapshot is saved after every completed node, never inside one. **Verified.**
+- Resume by calling `agent.result(input, sameRunIdentification)` on a freshly built agent. It continues after the last completed node; completed nodes do not run again. **Verified.**
+- The node that was running when the run failed runs again on resume. Everything it does runs again, so every node must be idempotent, and expensive or paid work gets its own node. Research is a node before compose, so a crash during compose resumes without researching. A crash during research runs research again (episode 352: dedup did not re-run, research made 4 calls again), because a node is checkpointed only when it completes. **Verified** (live kill tests, episodes 351 and 352).
+- A node's output lands in the checkpoint as JSON through the injected Spring `JsonMapper`. Keep it a plain Kotlin data class and pass ids and small values, never entities. **Verified.**
 
-## Human in the loop
+### Checkpoint lifecycle
 
-- `interrupt<T, R>(name) { payload }` pauses the run. A synchronous `result()` throws `InteractionRequiredException` directly, not wrapped in `RunException`; its `payload` is what the lambda returned. Catch it before `RunException` and report the run as paused, never as failed. **Verified** (`EpisodeGraphAgentFactoryTest`, `EpisodeGraphRunnerTest`).
-- Resume with `agent.resumeResult(runIdentification, answer)` on a freshly built agent. The answer, of type `R`, becomes the interrupt node's output. Nodes before the pause do not run again. **Verified.**
-- A paused run keeps its checkpoint in SQLite and survives a restart; the checkpoint is removed when the resumed run completes. **Verified** (`SqliteCheckpointStoreTest`).
-- The interrupt's output type is the answer, so the value that went into the interrupt is gone afterwards. Read what the next nodes need from the database or from the captured run context, not from the interrupt. **Verified** (`record-review` reads the episode id from the context).
-- An interrupt cannot be the first node: resume needs a checkpoint from at least one completed node. **Documented.**
-- Keep the episode status and the run state in step. The node before the interrupt sets `PENDING_REVIEW`, the review path accepts only that status, and the runner sets `PENDING_REVIEW` again on every pause: a run resumed after a failure past the pause reaches the interrupt again with the episode reset to `GENERATING`. **Verified** (`EpisodeGraphRunnerTest`).
-- A graph episode parked at a status the regular flow also uses is exposed to the regular endpoints. `PENDING_REVIEW` let the review API approve a sandbox episode into TTS; guard those endpoints on the episode's purpose. **Verified** (`EpisodeServiceTest`, experiment rejection).
+- A run that is not a retry deletes any stale checkpoint for its run id first, so it starts clean.
+- A retry resumes the checkpoint when one exists. Otherwise it starts at its `ResumePoint`, derived from the episode's persisted state (finalize when a script exists, compose when articles are linked, otherwise the full run).
+- On success the checkpoint is deleted.
+- On failure the checkpoint is kept only for window or focus input with the Deliver outcome. It is dropped for article-set input, the Review and Sandbox outcomes, and `NothingToComposeOnRetryException`, because those runs cannot be retried from a checkpoint.
+- `fail()` marks the episode failed before the guarded checkpoint delete runs, so a failing delete cannot leave the episode in `GENERATING`.
+- `EpisodeCheckpointCleaner` (`@TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)`) removes the checkpoint when an episode is deleted. `EpisodeCheckpointCleanerIntegrationTest` covers it. **Verified.**
+- A failed run surfaces as `RunException`, which carries the `RunIdentification` and the node's exception as its cause. Rethrow the cause so the caller sees the stage's own failure message. **Verified.**
+- After a crash, startup sets the `GENERATING` episode to `FAILED`, and a retry resumes the checkpoint. **Verified** (episode 351, killed during TTS, resumed at `POST_COMPOSE` with no new dedup, research or compose call).
+
+## Cancellation
+
+- Agent runs block their thread. `withContext(Dispatchers.IO)` around `result()` never interrupts it, and `runBlocking` inside a node starts a Job that is not a child of the caller. Run the agent in `runInterruptible(Dispatchers.IO)`: cancelling the coroutine interrupts the thread, the node's `runBlocking` cancels its body, and the interrupt arrives wrapped in `RunException`. **Verified** (`AgentWebResearchTest`).
+- Only an `InterruptedException` or `CancellationException` in the cause chain, or an inactive caller coroutine, counts as cancellation (`agent/Interrupts.kt`, `isCancellationOfCaller`). Do not treat `InterruptedIOException` or `SocketTimeoutException` as cancellation: a timed-out provider call fails the episode. **Verified.**
+- On cancellation rethrow `CancellationException` and do not fail the episode: the run did not fail. The interrupt flag can be lost on the way up, so `WebSearchTool` also takes an `isCancelled` signal (the caller's Job) and stops searching when it is set. **Verified** (`AgentWebResearchTest`).
 
 ## Model calls and cost recording
 
@@ -66,12 +75,11 @@ Each rule below says how it was established: **verified** (a test in this reposi
 - Without `instructions(...)` the agent sends no system message, so a first call of `[UserMessage(prompt)]` with the same options has the same LLM cache key as the regular `ChatClient` call. **Verified** (prompt asserted in the test).
 - A node's exception reaches the caller as `RunException`. Rethrow its cause so the caller sees the stage's own failure message. **Verified.**
 
-- A `ModelCallInterceptor` sees each model call and can call `jp.proceed` again with a changed `Prompt`, so a parse-and-retry loop fits in it: parse inside, keep the parsed value on the interceptor (one instance per call), retry with the corrected user message. The parse that `ChatClientAgent` itself runs comes after the interceptor, so the stage's own parser must run inside it. **Verified** (`AgentJsonAnswerCallerTest`).
-- `ChatClientAgent.builder(chatClient).interceptor(...)` takes its options from the client's defaults: pass `chatClient.mutate().defaultOptions(options).build()`. **Verified.**
-- `ChatClient.responseEntity(converter)` appends `System.lineSeparator()` plus the converter's format to the user message (`ChatModelCallAdvisor`, spring-ai-client-chat 2.1.0). A path that calls `.chatResponse()` and converts by hand must append the same text, or the prompt and its cache key change. **Verified** (source, and `ArticleScoreSummarizerTest`).
-- Two beans of one interface (the regular implementation and the agent one) need `@Primary` on the regular one, or the context fails to start. Unit tests that build classes by hand do not catch it; `contextLoads` does. **Verified.**
+## Scoring and dedup stay off the agent
 
-## Cancellation
+Scoring and dedup parse JSON through `RetryingJsonAnswerCaller`, not an agent. The agent caller retries an unparseable answer but not a provider error, and those stages need both. Research (`AgentWebResearch`, a `ChatClient` tool loop limited by `GraphWalker.MAX_ITERATIONS`) and compose (`AgentScriptGenerator`) are the only implementations of their steps. **Verified.**
 
-- Agent runs block their thread. `withContext(Dispatchers.IO)` around `result()` never interrupts it, and `runBlocking` inside a node starts a Job that is not a child of the caller. Run the agent in `runInterruptible(Dispatchers.IO)`: cancelling the coroutine interrupts the thread, the node's `runBlocking` cancels its body, and the interrupt arrives wrapped in `RunException`. **Verified** (`EpisodeGraphRunnerTest`, `AgentWebResearchTest`).
-- Recognise a cancelled caller by walking the cause chain for `InterruptedException`, `InterruptedIOException` (HTTP clients wrap the interrupt) or `CancellationException` (`agent/Interrupts.kt`). **Verified.**
+## Jackson
+
+- A Kotlin Boolean property named `isFoo` serializes as `foo` and cannot be read back, so a checkpoint holding one fails on resume. Annotate the getter and the constructor parameter with `@JsonProperty("isFoo")`, as `PastEpisodeMatch` does. A test reads back every node output type through `SqliteCheckpointStore`. **Verified** (the spike hit this with `PastEpisodeMatch.isFocusEpisode`).
+- Do not disable `FAIL_ON_NULL_FOR_PRIMITIVES` on the checkpoint mapper: a missing primitive field must fail the read instead of becoming `false` or `0` in a resumed run. **Documented** (Jackson 3 default; no test here sets or asserts it).

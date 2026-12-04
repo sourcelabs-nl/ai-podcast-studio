@@ -184,14 +184,18 @@ and re-issued, not only the final request.
   re-issued request returns 9,000
 - **THEN** the episode's compose output tokens are 19,000
 
-### Requirement: The research-plan call is part of the episode's research cost
+### Requirement: The research model calls are part of the episode's research cost
 
-The episode cost breakdown SHALL add the cost of the episode's recorded `research-plan` requests to
-the research row, alongside the Tavily search cost. The research row's call count SHALL remain the
-number of web searches.
+The episode cost breakdown SHALL add the cost of the episode's recorded `research-agent` requests,
+and of `research-plan` requests recorded by older episodes, to the research row, alongside the
+Tavily search cost. The research row's call count SHALL remain the number of web searches.
 
-#### Scenario: Research row includes the plan
-- **WHEN** an episode made 3 web searches at 1 cent each and a plan request that cost 0.2 cents
+#### Scenario: Research row includes the agent's calls
+- **WHEN** an episode made 2 web searches at 1 cent each and its `research-agent` requests cost 0.5 cents
+- **THEN** the research row reports 2 calls and 2.5 cents, and the total includes it
+
+#### Scenario: An older episode keeps its plan cost
+- **WHEN** an episode made 3 web searches at 1 cent each and a `research-plan` request that cost 0.2 cents
 - **THEN** the research row reports 3 calls and 3.2 cents, and the total includes it
 
 ### Requirement: Score stage cost computed from token totals
