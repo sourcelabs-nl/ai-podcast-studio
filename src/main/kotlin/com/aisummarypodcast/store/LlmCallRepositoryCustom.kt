@@ -3,6 +3,7 @@ package com.aisummarypodcast.store
 import com.aisummarypodcast.llm.DEDUP_GATE_STAGE
 import com.aisummarypodcast.llm.GenerationStats
 import com.aisummarypodcast.llm.LlmCostSource
+import com.aisummarypodcast.llm.RESEARCH_AGENT_STAGE
 import com.aisummarypodcast.llm.RESEARCH_PLAN_STAGE
 import com.aisummarypodcast.llm.TIMEOUT_ERROR_TYPE
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -45,10 +46,13 @@ object CostStage {
     const val GATE = DEDUP_GATE_STAGE
 
     /**
-     * The research plan. Not in [ALL]: it has no persisted episode columns, so it is only ever read
-     * from the log, and the breakdown adds it to the research row.
+     * The research model calls: the agent's tool loop, and the planning call of episodes from before
+     * it. Not in [ALL]: they have no persisted episode columns, so they are only ever read from the
+     * log, and the breakdown adds them to the research row.
      */
     const val RESEARCH_PLAN = RESEARCH_PLAN_STAGE
+    const val RESEARCH_AGENT = RESEARCH_AGENT_STAGE
+    val RESEARCH_MODEL_STAGES = setOf(RESEARCH_PLAN, RESEARCH_AGENT)
 
     /** Every stage an episode is billed for. A stage added above belongs here too. */
     val ALL = setOf(SCORE, RECAP, DEDUP, COMPOSE, GATE)
