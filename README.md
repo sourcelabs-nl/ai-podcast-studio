@@ -73,7 +73,7 @@ nothing per token. The five steps below walk through the whole run in order, sta
 
 ### How a run flows
 
-Every episode run executes as one graph of steps, and the run spec picks where it starts. The diamond is the run spec deciding where to start, every box is a step, and a checkpoint is saved when a step completes, so a retry continues at the step after the last checkpoint.
+Every episode run executes as one graph of steps, built on the graph agent of [Spring AI Agent](https://github.com/spring-projects-experimental/spring-ai-agent) (experimental, `org.springframework.experimental.ai`). The diamond is the run spec deciding where to start, and every box is a step. The graph walker saves a checkpoint to SQLite when a step completes, so a retry continues at the step after the last checkpoint. Research and compose are agents themselves: research runs a web-search tool loop, and compose writes the script and asks the model again when its speaker tags fail validation.
 
 ![The checkpointed episode graph](docs/images/readme-03-how-a-run-flows.svg)
 
