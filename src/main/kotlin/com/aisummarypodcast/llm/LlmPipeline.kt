@@ -519,7 +519,7 @@ class LlmPipeline(
         val composeContext = context.copy(
             ttsScriptGuidelines = ttsProvider.scriptGuidelines(podcast.style, podcast.pronunciations ?: emptyMap()),
             nextEpisodeDate = episodeWindowResolver.nextEpisodeDateAfter(podcast, context.episodeDate),
-            research = research(toCompose, podcast, runConfig, context),
+            research = context.precomputedResearch ?: research(toCompose, podcast, runConfig, context),
             runConfig = runConfig,
             articleTopics = composeArticles.mapNotNull { filtered ->
                 val id = filtered.article.id ?: return@mapNotNull null
@@ -728,6 +728,20 @@ class LlmPipeline(
             script = compositionResult.script,
             articleIds = toCompose.map { it.id!! }
         )
+    }
+
+    /**
+     * Runs the research that [compose] would run for the same articles and context, for a caller
+     * that keeps it as its own step and hands it back in [ComposeContext.precomputedResearch].
+     */
+    suspend fun researchForCompose(
+        filteredArticles: List<FilteredArticle>,
+        podcast: Podcast,
+        context: ComposeContext
+    ): PreComposeResearch {
+        val runConfig = context.runConfig ?: RunConfig.resolve(appProperties, podcast)
+        val toCompose = capForCompose(distinctForCompose(filteredArticles, podcast)).map { it.article }
+        return research(toCompose, podcast, runConfig, context)
     }
 
     /**

@@ -1,5 +1,8 @@
 package com.aisummarypodcast.agent
 
+import com.aisummarypodcast.llm.PastEpisodeMatch
+import com.aisummarypodcast.research.BackgroundSource
+import com.aisummarypodcast.research.PreComposeResearch
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -62,6 +65,31 @@ class SqliteCheckpointStoreTest {
         assertEquals("episode 7: 11, 12", output)
         assertEquals(1, selectCalls, "the completed node is not run again")
         assertEquals(2, composeCalls)
+    }
+
+    @Test
+    fun `research kept in a checkpoint reads back whole, past episodes included`() {
+        val run = RunIdentification.random()
+        val research = PreComposeResearch(
+            sources = listOf(BackgroundSource("query", "Title", "https://example.com", "snippet")),
+            history = listOf(PastEpisodeMatch(346, "2026-12-04", "Topic A", "recap", isFocusEpisode = true)),
+            researchCalls = 3
+        )
+        var failuresLeft = 1
+        val agent = {
+            graphAgent<Long, PreComposeResearch> {
+                enable(CheckpointFeature(store))
+                val researched = node<Long, ResearchedEpisode>("research") { ResearchedEpisode(it, research) }
+                val compose = node<ResearchedEpisode, PreComposeResearch>("compose") {
+                    if (failuresLeft-- > 0) throw IllegalStateException("crash") else it.research
+                }
+                start then researched then compose then end
+            }
+        }
+
+        assertThrows<RunException> { agent().result(8L, run) }
+
+        assertEquals(research, agent().result(8L, run).output())
     }
 
     @Test

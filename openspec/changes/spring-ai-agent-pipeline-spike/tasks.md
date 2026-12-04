@@ -32,7 +32,7 @@
 
 - [ ] 5.0 Check that every LLM call of the graph run has an `llm_call` row with the episode id.
 - [ ] 5.1 Run the same window twice in the sandbox (runner, then graph). Compare `llm_call` cost, duration, script and lines of orchestration code.
-- [ ] 5.2 Crash test: kill the process during compose, resume, and count the repeated work.
+- [x] 5.2 Crash test: kill the process during compose, resume, and count the repeated work.
 - [ ] 5.3 Record the results in `knowledge/` with `/kb-add`.
 
 ## 6. Research as a model graph

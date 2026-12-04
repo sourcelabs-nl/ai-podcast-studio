@@ -9,6 +9,8 @@ import com.aisummarypodcast.podcast.EpisodeService
 import com.aisummarypodcast.podcast.EpisodeWindow
 import com.aisummarypodcast.podcast.EpisodeWindowResolver
 import com.aisummarypodcast.podcast.LinkedArticlesResult
+import com.aisummarypodcast.research.BackgroundSource
+import com.aisummarypodcast.research.PreComposeResearch
 import com.aisummarypodcast.store.Article
 import com.aisummarypodcast.store.ArticleRepository
 import com.aisummarypodcast.store.Episode
@@ -49,6 +51,7 @@ class EpisodeGraphAgentFactoryTest {
 
     private val article = mockk<Article>(relaxed = true) { every { id } returns 11L }
     private val dedupResult = mockk<DedupStageResult>()
+    private val research = PreComposeResearch(listOf(BackgroundSource("q", "Title", "https://example.com", "snippet")), researchCalls = 1)
     private val composeResult = mockk<ComposeStageResult> { every { topicOrder } returns listOf("Topic A") }
 
     @BeforeEach
@@ -60,7 +63,8 @@ class EpisodeGraphAgentFactoryTest {
             LinkedArticlesResult(listOf(article), listOf("Topic A"), mapOf(11L to "Topic A"))
         coEvery { llmPipeline.aggregateScoreAndFilter(podcast, runConfig, window, EPISODE_ID, agentJsonAnswerCaller, any()) } returns listOf(article)
         coEvery { llmPipeline.dedup(listOf(article), podcast, runConfig, EPISODE_ID, agentJsonAnswerCaller, any()) } returns dedupResult
-        coEvery { llmPipeline.compose(any(), podcast, match { it.webResearch === agentWebResearch && it.scriptGenerator === agentScriptGenerator }, any()) } returns composeResult
+        coEvery { llmPipeline.researchForCompose(any(), podcast, match { it.webResearch === agentWebResearch }) } returns research
+        coEvery { llmPipeline.compose(any(), podcast, match { it.precomputedResearch == research && it.scriptGenerator === agentScriptGenerator }, any()) } returns composeResult
     }
 
     @Test
@@ -127,6 +131,8 @@ class EpisodeGraphAgentFactoryTest {
         assertEquals(GraphRunStatus.COMPLETED, output.status)
         coVerify(exactly = 1) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 1) { llmPipeline.dedup(any(), any(), any(), any(), any(), any()) }
+        // Research is its own checkpointed node, so the resumed compose gets the kept research.
+        coVerify(exactly = 1) { llmPipeline.researchForCompose(any(), any(), any()) }
         coVerify(exactly = 2) { llmPipeline.compose(any(), any(), any(), any()) }
     }
 

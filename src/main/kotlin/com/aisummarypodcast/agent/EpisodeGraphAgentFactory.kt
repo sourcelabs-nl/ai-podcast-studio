@@ -101,25 +101,22 @@ class EpisodeGraphAgentFactory(
             DedupedEpisode(selected.episodeId, hasArticles = result != null)
         }
 
-        val compose = node<DedupedEpisode, ComposedEpisode>("compose") { deduped ->
-            val linked = episodeService.findLinkedArticlesAndTopics(deduped.episodeId)
+        // Research is its own node, so its checkpoint keeps a crash during compose from researching again.
+        val research = node<DedupedEpisode, ResearchedEpisode>("research") { deduped ->
+            val input = composeInputOf(context, deduped.episodeId)
+            ResearchedEpisode(deduped.episodeId, runBlocking { llmPipeline.researchForCompose(input.articles, context.podcast, input.context) })
+        }
+
+        val compose = node<ResearchedEpisode, ComposedEpisode>("compose") { researched ->
+            val input = composeInputOf(context, researched.episodeId)
             val result = runBlocking {
                 llmPipeline.compose(
-                    linked.articles.map { FilteredArticle(it, topic = linked.articleTopics[it.id]) },
-                    context.podcast,
-                    ComposeContext(
-                        followUpAnnotations = linked.followUpAnnotations,
-                        topicLabels = linked.topicLabels,
-                        episodeDate = episodeWindowResolver.episodeDateOf(context.podcast, context.window),
-                        episodeId = deduped.episodeId,
-                        runConfig = context.runConfig,
-                        webResearch = agentWebResearch,
-                        scriptGenerator = agentScriptGenerator
-                    )
+                    input.articles, context.podcast,
+                    input.context.copy(precomputedResearch = researched.research, scriptGenerator = agentScriptGenerator)
                 )
             }
-            episodeService.saveComposeResult(currentEpisode(deduped.episodeId), result)
-            ComposedEpisode(deduped.episodeId, result.topicOrder)
+            episodeService.saveComposeResult(currentEpisode(researched.episodeId), result)
+            ComposedEpisode(researched.episodeId, result.topicOrder)
         }
 
         val finalize = node<ComposedEpisode, FinalizedEpisode>("finalize") { composed ->
@@ -146,12 +143,28 @@ class EpisodeGraphAgentFactory(
         transformingEdge(select, nothingToCompose, { it.articleIds.isEmpty() }) { it.episodeId }
         edge(select, dedup)
         transformingEdge(dedup, nothingToCompose, { !it.hasArticles }) { it.episodeId }
-        edge(dedup, compose)
-        compose then finalize
+        edge(dedup, research)
+        research then compose then finalize
         transformingEdge(finalize, end, { !it.awaitingReview }) { GraphRunOutput(it.episodeId, GraphRunStatus.COMPLETED) }
         edge(finalize, review)
         review then recordReview then end
         nothingToCompose then end
+    }
+
+    /** The episode's linked articles and the compose context of a full run, as research and compose both need them. */
+    private fun composeInputOf(context: EpisodeGraphContext, episodeId: Long): ComposeInput {
+        val linked = episodeService.findLinkedArticlesAndTopics(episodeId)
+        return ComposeInput(
+            articles = linked.articles.map { FilteredArticle(it, topic = linked.articleTopics[it.id]) },
+            context = ComposeContext(
+                followUpAnnotations = linked.followUpAnnotations,
+                topicLabels = linked.topicLabels,
+                episodeDate = episodeWindowResolver.episodeDateOf(context.podcast, context.window),
+                episodeId = episodeId,
+                runConfig = context.runConfig,
+                webResearch = agentWebResearch
+            )
+        )
     }
 
     /**
