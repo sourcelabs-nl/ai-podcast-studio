@@ -9,7 +9,7 @@
 
 - [x] 2.1 Research: `AgentWebResearch` replaces `ResearchPlanner`; remove the `WebResearch` seam.
 - [x] 2.2 Compose: `AgentScriptGenerator` replaces `RoleTagValidationAdvisor`; remove the `TaggedScriptGenerator` seam.
-- [ ] 2.3 Scoring and dedup: `AgentJsonAnswerCaller` replaces `RetryingJsonAnswerCaller`; remove the `JsonAnswerCaller` seam.
+- [x] ~~2.3 Scoring and dedup: `AgentJsonAnswerCaller` replaces `RetryingJsonAnswerCaller`~~. Not done: the agent caller does not retry provider errors, so scoring and dedup stay on `RetryingJsonAnswerCaller`; the agent caller and the `JsonAnswerCaller` seam are removed.
 - [x] 2.4 Remove `EpisodeGraphRunner`, `EpisodeGraphController`, the sandbox graph factory and their tests.
 
 ## 3. Verify

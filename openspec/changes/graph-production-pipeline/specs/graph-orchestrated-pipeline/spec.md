@@ -34,7 +34,7 @@ A retry of a failed episode SHALL resume the episode's checkpoint when one exist
 - **THEN** only the finalize step runs
 
 ### Requirement: Agent steps are the only implementation
-Research SHALL run as a tool-calling agent, compose SHALL validate speaker tags in a graph loop, and scoring and dedup SHALL parse their JSON answers through a retrying chat client agent. No second implementation of these steps SHALL remain.
+Research SHALL run as a tool-calling agent and compose SHALL validate speaker tags in a graph loop. Scoring and dedup SHALL parse their JSON answers through a call that retries both an unparseable answer and a provider error. No second implementation of these steps SHALL remain.
 
 #### Scenario: Untagged script
 - **WHEN** compose returns a script without speaker tags

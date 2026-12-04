@@ -110,7 +110,7 @@ data class DedupSelection(
 class TopicDedupFilter(
     private val chatClientFactory: ChatClientFactory,
     private val jsonMapper: JsonMapper,
-    private val defaultJsonAnswerCaller: RetryingJsonAnswerCaller,
+    private val jsonAnswerCaller: RetryingJsonAnswerCaller,
     private val appProperties: AppProperties,
     private val coveredTopicGate: CoveredTopicGate
 ) {
@@ -122,9 +122,7 @@ class TopicDedupFilter(
         history: EpisodeHistory,
         userId: String,
         modelDef: ResolvedModel,
-        episodeId: Long? = null,
-        /** Replaces the regular retrying call when set; only the graph sandbox sets it. */
-        jsonAnswerCaller: JsonAnswerCaller? = null
+        episodeId: Long? = null
     ): DedupFilterResult {
         if (candidates.isEmpty()) {
             return DedupFilterResult(emptyList(), TokenUsage(0, 0))
@@ -146,7 +144,7 @@ class TopicDedupFilter(
 
         val outputTokenBudget = dedupOutputTokenBudget(gatedCandidates.size)
         val (answer, elapsed) = measureTimedValue {
-            (jsonAnswerCaller ?: defaultJsonAnswerCaller).call(
+            jsonAnswerCaller.call(
                 JsonAnswerRequest(
                     chatClient = chatClient,
                     prompt = prompt,

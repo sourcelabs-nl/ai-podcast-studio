@@ -5,14 +5,6 @@ import org.springframework.ai.chat.model.ChatResponse
 import org.springframework.ai.openai.OpenAiChatOptions
 
 /**
- * Runs one call whose answer must parse, asking again with a correction while it does not. The
- * regular stages use [RetryingJsonAnswerCaller]; the graph sandbox plugs in an agent.
- */
-interface JsonAnswerCaller {
-    suspend fun <T> call(request: JsonAnswerRequest<T>): JsonAnswer<T>
-}
-
-/**
  * One JSON-answer call. [parse] throws on an unusable answer, which triggers the next attempt.
  * Every attempt sends [promptForAttempt]: from attempt 2 the prompt is followed by a blank line and
  * that attempt's [correction], so a retry is never the byte-identical prompt that [CachingChatModel]

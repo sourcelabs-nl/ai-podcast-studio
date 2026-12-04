@@ -160,7 +160,7 @@ class ArticleScoreSummarizer(
         val prompt = buildPrompt(article, podcast, topicOfInterest)
 
         val converter = BeanOutputConverter(ScoreSummarizeResult::class.java, jsonMapper)
-        val answer = (context.jsonAnswerCaller ?: jsonAnswerCaller).call(
+        val answer = jsonAnswerCaller.call(
             JsonAnswerRequest(
                 chatClient = chatClient,
                 prompt = prompt,

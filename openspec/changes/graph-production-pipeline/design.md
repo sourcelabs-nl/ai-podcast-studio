@@ -12,7 +12,7 @@
 
 **3. Retry: checkpoint first, `ResumePoint` as fallback.** A run that failed inside the graph has a checkpoint, and retry resumes it. A failure after the graph (TTS, publishing) or an episode from before this change has none: then `detectResumePoint` picks the start step, as today. So `ResumePoint` stays, as the entry choice for a fresh graph. Removing it would break TTS retries.
 
-**4. Agent steps replace the old implementations directly.** `LlmPipeline` and the scoring, dedup and compose classes take the agent implementations as their only dependency: `AgentWebResearch`, `AgentScriptGenerator`, `AgentJsonAnswerCaller`. The interfaces that existed only to swap implementations go, and so do the optional context fields.
+**4. Agent steps replace the old implementations of research and compose directly.** Research and compose take the agent implementations as their only dependency: `AgentWebResearch`, `AgentScriptGenerator`. Scoring and dedup keep `RetryingJsonAnswerCaller`: it retries provider errors with backoff, and the JSON answer agent retries only answers that do not parse, so replacing it would let a transient provider error fail scoring or dedup. The JSON answer agent is removed. The interfaces that existed only to swap implementations go, and so do the optional context fields.
 
 **5. Review stays status-based.** Production review uses `PENDING_REVIEW` plus approve and discard endpoints that trigger TTS. Moving it onto the graph interrupt changes those endpoints and the dashboard. That is a separate change. The graph ends after `deliver`, which sets `PENDING_REVIEW` when review is required, as `finalizeEpisode` does today.
 
