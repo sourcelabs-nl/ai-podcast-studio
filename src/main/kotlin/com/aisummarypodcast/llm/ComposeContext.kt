@@ -63,7 +63,12 @@ data class ComposeContext(
     val extraInstruction: String? = null,
     val recentFocusEpisodes: List<RecentFocusEpisode> = emptyList(),
     val research: PreComposeResearch = PreComposeResearch.NONE,
-    val runConfig: RunConfig? = null
+    val runConfig: RunConfig? = null,
+    /**
+     * Research already run for this compose, from [LlmPipeline.researchForCompose]; compose then
+     * skips its own research. The pipeline graph sets it, so a resumed run does not research again.
+     */
+    val precomputedResearch: PreComposeResearch? = null
 ) {
     val bypassLlmCache: Boolean get() = runConfig?.bypassLlmCache ?: false
 }

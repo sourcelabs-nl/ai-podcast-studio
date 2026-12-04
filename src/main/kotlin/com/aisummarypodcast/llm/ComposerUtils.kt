@@ -392,7 +392,7 @@ fun buildSpeakerTagFormatBlock(roles: Set<String>): String {
  *
  * [SPEAKER_TURN_PATTERN] requires an angle-bracket opener, which makes a turn opened with a square
  * bracket invisible to every downstream step: [stripOutsideSpeakerTags] reads it as text sitting
- * before the script and drops it, and [RoleTagValidationAdvisor] never sees a tag to object to, so
+ * before the script and drops it, and [RoleTagValidator] never sees a tag to object to, so
  * nothing warns. Episode 184 lost its entire cold open and introduction to a single mis-typed
  * bracket, on a turn the model had otherwise written correctly and closed with `</interviewer>`.
  *
@@ -434,7 +434,7 @@ private val TAG_TOKEN_PATTERN = Regex("</?(\\w+)>")
  * [SPEAKER_TURN_PATTERN] requires the closer to name the same role as the opener, and it matches
  * lazily across newlines, so `<expert>…</interviewer>` does not fail: the match simply runs on to
  * the next `</expert>`, swallowing every turn in between into one giant expert turn. Nothing
- * downstream can see that happened. [RoleTagValidationAdvisor] reads the role off the opener and
+ * downstream can see that happened. [RoleTagValidator] reads the role off the opener and
  * finds it valid, and the TTS parser voices the whole run in one voice.
  *
  * That is what happened to episode 222. Two turns were closed with the wrong role and one with a
@@ -488,7 +488,7 @@ fun repairMismatchedTurnClosers(script: String, roles: Set<String>): String {
  * A description of the first structural fault in [script]'s speaker tags, or null when every turn
  * is a matched opener/closer pair of a known role.
  *
- * This is the check [RoleTagValidationAdvisor] was missing. Its existing checks ask whether a tag
+ * This is the check [RoleTagValidator] was missing. Its existing checks ask whether a tag
  * names a valid role and whether any tag is present at all; neither can see tags that are
  * individually valid but wrongly ordered or wrongly paired, which is the fault that actually
  * scrambles an episode.
@@ -586,7 +586,7 @@ fun cleanUpComposedScript(script: String, roles: Set<String>): String =
 /**
  * The set of speaker roles a compose-stage script is allowed to use, derived from the podcast's
  * configured TTS voices. Shared by prompt-building (so the model is told the valid tags) and
- * [RoleTagValidationAdvisor] (so a leaked tag outside this set is rejected before TTS ever sees it).
+ * [RoleTagValidator] (so a leaked tag outside this set is rejected before TTS ever sees it).
  */
 fun resolveSpeakerRoles(podcast: Podcast): Set<String> =
     podcast.ttsVoices?.keys?.toSet() ?: setOf("host", "cohost")

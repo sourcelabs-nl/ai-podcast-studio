@@ -18,37 +18,37 @@ Every compose path (generation, retry, regeneration, focus episode, feedback rec
 - **WHEN** a focus episode with focus "Claude Opus 5.5" is composed
 - **THEN** "Claude Opus 5.5" is the first research subject
 
-### Requirement: A planning call turns subjects into web search queries
+### Requirement: A research agent searches the web in a tool loop
 
-When web search applies to the run, the research stage SHALL make one call on the podcast's filter-stage model that receives the research subjects and returns at most N web search queries as structured output, where N is 3 for a regular episode of a podcast with `deepDiveEnabled=true` and 5 for a focus episode. Queries beyond N SHALL be dropped. The call SHALL be recorded as an LLM request under the stage `research-plan`, attributed to the episode. A planning response that cannot be parsed or is empty MUST NOT fail the episode: the first N subjects SHALL be used as the queries instead.
+When web search applies to the run, the research stage SHALL run an agent on the podcast's filter-stage model that receives the research subjects and a web search tool, and decides each next query from the results so far. The tool SHALL search at most N times, where N is 3 for a regular episode of a podcast with `deepDiveEnabled=true` and 5 for a focus episode, unless the run configuration sets its own cap; past the cap it SHALL search nothing and tell the model to answer. The agent SHALL stop after at most N + 2 model calls. Its model calls SHALL bypass the LLM cache, because a replayed tool loop issues no searches, and SHALL be recorded as LLM requests under the stage `research-agent`, attributed to the episode. A failing agent MUST NOT fail the episode: the sources found before the failure SHALL be kept.
 
-#### Scenario: Plan returns queries within the cap
-- **WHEN** a regular deep-dive episode's plan call returns five queries
-- **THEN** only the first three are searched
+#### Scenario: Searches stop at the cap
+- **WHEN** a regular deep-dive episode's agent asks for a fourth search
+- **THEN** no fourth search is made and the model is told to answer
 
-#### Scenario: Unparseable plan falls back to the subjects
-- **WHEN** the plan call returns text that is not the expected JSON
-- **THEN** the first N research subjects are searched as queries and the episode continues
+#### Scenario: A failing agent keeps what it found
+- **WHEN** the agent's model call fails after one search returned results
+- **THEN** those results are the episode's research sources and the episode continues
 
-#### Scenario: Plan call is recorded under its own stage
-- **WHEN** the plan call completes for episode 230
-- **THEN** a request with stage `research-plan` and episode 230 is recorded
+#### Scenario: Agent calls are recorded under their own stage
+- **WHEN** the agent runs for episode 230
+- **THEN** its requests are recorded with stage `research-agent` and episode 230
 
 ### Requirement: Web search applies only when research is enabled
 
-Web search SHALL run for a focus episode, and for a regular episode only when the podcast has `deepDiveEnabled=true`. When it does not apply, no planning call and no web search SHALL be made.
+Web search SHALL run for a focus episode, and for a regular episode only when the podcast has `deepDiveEnabled=true`. When it does not apply, no research agent and no web search SHALL run.
 
 #### Scenario: Regular podcast without deep dive
 - **WHEN** a regular episode is composed for a podcast with `deepDiveEnabled=false`
-- **THEN** no `research-plan` request and no Tavily search is made, and the prompt has no background research block
+- **THEN** no `research-agent` request and no Tavily search is made, and the prompt has no background research block
 
-### Requirement: Web searches run concurrently and never fail the episode
+### Requirement: Web searches never fail the episode
 
-The planned queries SHALL be searched through the cached Tavily search, at most 5 results each, concurrently with a bounded concurrency. A search that errors or times out SHALL contribute no results and MUST NOT fail the episode. Each search counts as one research call for the episode's research cost.
+Each search SHALL go through the cached Tavily search, at most 5 results each. A search that errors or times out SHALL contribute no results, SHALL tell the model it failed, and MUST NOT fail the episode. Each search counts as one research call for the episode's research cost.
 
 #### Scenario: One search fails
-- **WHEN** three queries are searched and the second one times out
-- **THEN** the results of the first and third are used, and the episode's research calls are 3
+- **WHEN** the agent searches three times and the second search times out
+- **THEN** the results of the first and third are used, the model is told the second failed, and the episode's research calls are 3
 
 ### Requirement: Research sources are recorded per episode
 
@@ -78,10 +78,10 @@ The compose prompt SHALL contain a "Background research" block listing each web 
 - **WHEN** a previously covered match is a focus episode
 - **THEN** it is marked as a focus episode in the block and the prompt says to treat it as a continuation
 
-### Requirement: Feedback recompose reruns research from the caches
+### Requirement: Feedback recompose reruns research
 
-A focus episode's feedback recompose SHALL run the research stage again. Because the planning prompt and the Tavily queries are unchanged, both SHALL be served from their caches, so the recomposed script sees the same research without new charges.
+A focus episode's feedback recompose SHALL run the research stage again. The agent's model calls are not cached, so they are charged again; a query the agent repeats SHALL be served from the Tavily cache.
 
 #### Scenario: Recompose with feedback
 - **WHEN** a reviewer submits feedback on a focus episode
-- **THEN** the research stage runs again and its plan request is a cache hit
+- **THEN** the research agent runs again, and a query it searched before is a Tavily cache hit

@@ -56,7 +56,7 @@ class TopicDedupFilterGateTest {
     )
 
     private val filter = TopicDedupFilter(
-        chatClientFactory, JsonMapper.builder().build(), testRetryRegistry(), appProperties, gate
+        chatClientFactory, JsonMapper.builder().build(), RetryingJsonAnswerCaller(testRetryRegistry()), appProperties, gate
     )
 
     private val history = EpisodeHistory(articles = emptyList(), coveredTopics = listOf("Opus 5 release"))

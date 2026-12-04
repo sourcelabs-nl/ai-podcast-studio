@@ -171,6 +171,19 @@ class EpisodeCostsMapperTest {
     }
 
     @Test
+    fun `research row adds the recorded research-agent cost to the searches`() {
+        val agent = LlmStageTotals(
+            stage = CostStage.RESEARCH_AGENT, calls = 3, inputTokens = 900, outputTokens = 120,
+            costUsd = 0.005, unresolvedCalls = 0, sources = listOf(LlmCostSource.API)
+        )
+        val resp = episode(researchCalls = 2, researchCost = 2)
+            .toResponse(EpisodeCostContext(projection = com.aisummarypodcast.podcast.EpisodeCostProjection(mapOf(CostStage.RESEARCH_AGENT to agent))))
+
+        assertEquals(2.5, resp.costs.research.costCents, 1e-9)
+        assertEquals(2.5, resp.costs.totalCostCents, 1e-9)
+    }
+
+    @Test
     fun `nullable tts and research collapse to zero in response`() {
         val resp = episode().toResponse()
         assertEquals(0, resp.costs.tts.calls)

@@ -11,6 +11,10 @@ interface EpisodeArticleRepository : CrudRepository<EpisodeArticle, Long>, Episo
     fun countByEpisodeId(episodeId: Long): Int
 
     @Modifying
+    @Query("DELETE FROM episode_articles WHERE episode_id = :episodeId")
+    fun deleteAllByEpisodeId(episodeId: Long)
+
+    @Modifying
     @Query("INSERT OR IGNORE INTO episode_articles (episode_id, article_id, topic, topic_order, follow_up_context) VALUES (:episodeId, :articleId, :topic, :topicOrder, :followUpContext)")
     fun insertIgnore(
         episodeId: Long,

@@ -52,7 +52,9 @@ the second round, which re-sent the full conversation, took 1045 seconds against
 ahead of compose into their own research-plan call removes that second round
 entirely: episode 228's focus recompose ran as a single tool-free compose call
 that took 106.5 seconds with 2,994 reasoning tokens (provider DeepInfra), plus a
-1.8-second research-plan call, for a 121-second total recompose.
+1.8-second research-plan call, for a 121-second total recompose. Research now runs as a
+web-search agent in its own graph node instead of a planning call, and compose still
+makes no tool calls (see [[spring-ai-agent-graph-vs-pipeline-runner]]).
 
 **The compose timeout is a wall-clock ceiling, not an idle timeout.** callTimeout
 is 10 minutes (the flow where compose ran its own tool calls used 20). Because a non-streamed response sends no bytes until it

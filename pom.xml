@@ -18,6 +18,7 @@
 		<kotlin.version>2.4.0</kotlin.version>
 		<spring-ai.version>2.1.0</spring-ai.version>
 		<resilience4j.version>2.4.0</resilience4j.version>
+		<spring-ai-agent.version>0.8.0</spring-ai-agent.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
@@ -169,6 +170,23 @@
 			<groupId>io.github.resilience4j</groupId>
 			<artifactId>resilience4j-kotlin</artifactId>
 			<version>${resilience4j.version}</version>
+		</dependency>
+		<!-- Spring AI Agent (experimental): graph orchestration spike, sandbox runs only. -->
+		<dependency>
+			<groupId>org.springframework.experimental.ai</groupId>
+			<artifactId>spring-ai-agent</artifactId>
+			<version>${spring-ai-agent.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.experimental.ai</groupId>
+			<artifactId>spring-ai-agent-checkpoint</artifactId>
+			<version>${spring-ai-agent.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.experimental.ai</groupId>
+			<artifactId>spring-ai-agent-test</artifactId>
+			<version>${spring-ai-agent.version}</version>
+			<scope>test</scope>
 		</dependency>
 	</dependencies>
 

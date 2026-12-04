@@ -272,17 +272,17 @@ class EpisodeService(
     suspend fun finalizeSandboxEpisode(podcast: Podcast, result: PipelineResult, generatingEpisode: Episode): Episode {
         val base = episodeRepository.findByIdOrNull(generatingEpisode.id!!) ?: generatingEpisode
         val withScript = episodeRepository.save(
-            withPipelineResult(base, result).copy(
-                status = EpisodeStatus.GENERATED,
-                pipelineStage = null,
-                publishApproved = false
-            )
+            asSandboxGenerated(withPipelineResult(base, result))
         )
         evaluationRunRecorder.record(withScript, result.provenance)
         saveEpisodeArticleLinks(withScript, result)
         log.info("[Pipeline] Sandbox episode {} composed for podcast '{}' ({})", withScript.id, podcast.name, podcast.id)
         return runEpilogue(withScript, podcast, result.topicOrder)
     }
+
+    /** A sandbox episode ends generated, never approved for publication. */
+    private fun asSandboxGenerated(episode: Episode): Episode =
+        episode.copy(status = EpisodeStatus.GENERATED, pipelineStage = null, publishApproved = false)
 
     private fun withPipelineResult(episode: Episode, result: PipelineResult): Episode =
         episode.copy(
@@ -391,8 +391,13 @@ class EpisodeService(
         }
     }
 
+    /**
+     * Replaces the episode's article links with the dedup selection. A dedup that runs again after a
+     * crash, before its checkpoint was saved, must not leave the first selection's links behind.
+     */
     @Transactional
     fun saveDedupResults(episode: Episode, dedupResult: DedupStageResult) {
+        episodeArticleRepository.deleteAllByEpisodeId(episode.id!!)
         val topicOrderMap = dedupResult.topicLabels.withIndex().associate { (index, label) -> label to index }
         for (fa in dedupResult.filteredArticles) {
             val topic = fa.topic
@@ -712,14 +717,25 @@ class EpisodeService(
         if (episode.status != EpisodeStatus.PENDING_REVIEW) {
             throw EpisodeStatusNotAllowedException("Episode is not in PENDING_REVIEW status")
         }
+        rejectExperiment(episode)
         val fresh = episodeRepository.findByIdOrNull(episode.id!!) ?: episode
         return episodeRepository.save(fresh.copy(scriptText = scriptText))
+    }
+
+    /**
+     * An experiment episode is never edited, sent to TTS or published through the review flow.
+     */
+    private fun rejectExperiment(episode: Episode) {
+        if (episode.purpose == EpisodePurpose.EXPERIMENT) {
+            throw EpisodeStatusNotAllowedException("Episode ${episode.id} is an experiment and is not reviewed for audio")
+        }
     }
 
     fun approveAndGenerateAudio(episode: Episode, podcast: Podcast) {
         if (episode.status != EpisodeStatus.PENDING_REVIEW && episode.status != EpisodeStatus.FAILED) {
             throw EpisodeStatusNotAllowedException("Episode is not in PENDING_REVIEW or FAILED status")
         }
+        rejectExperiment(episode)
         val fresh = episodeRepository.findByIdOrNull(episode.id!!) ?: episode
         episodeRepository.save(fresh.copy(status = EpisodeStatus.APPROVED, errorMessage = null))
         log.info("Episode {} approved, triggering async TTS generation", episode.id)

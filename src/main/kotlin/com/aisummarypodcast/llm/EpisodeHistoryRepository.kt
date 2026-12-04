@@ -1,5 +1,6 @@
 package com.aisummarypodcast.llm
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 
@@ -8,6 +9,9 @@ data class PastEpisodeMatch(
     val generatedAt: String,
     val topics: String,
     val recapSnippet: String,
+    // Jackson writes an `is` property without its prefix and then cannot read it back, which broke
+    // resuming a graph run whose checkpoint holds research history.
+    @get:JsonProperty("isFocusEpisode") @param:JsonProperty("isFocusEpisode")
     val isFocusEpisode: Boolean = false
 )
 

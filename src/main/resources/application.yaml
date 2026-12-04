@@ -388,8 +388,8 @@ resilience4j:
         base-config: external-api
       # Compose is the pipeline's most expensive call, so only a genuinely transient provider fault
       # is retried: a completion the client cannot read (a missing finish_reason) or an I/O failure.
-      # A speaker-tag failure is deliberately absent — RoleTagValidationAdvisor already re-issues
-      # the request inside the call, and retrying here would multiply attempts and cost.
+      # A speaker-tag failure is deliberately absent: the compose agent (AgentScriptGenerator) already
+      # re-issues the request inside its loop, and retrying here would multiply attempts and cost.
       compose:
         base-config: external-api
         max-attempts: 2

@@ -128,14 +128,14 @@ not report it, including a cache hit and a failed request. The per-episode reque
 - **WHEN** a request is served from the LLM cache
 - **THEN** its served provider and reasoning tokens are null
 
-### Requirement: The research-plan stage is reported
+### Requirement: The research stages are reported
 
-The latency report SHALL include the `research-plan` stage, against the request timeout of the
-filter stage whose model it runs on.
+The latency report SHALL include the `research-agent` stage, and the `research-plan` stage of
+older requests, against the request timeout of the filter stage whose model they run on.
 
-#### Scenario: Plan requests in the report
-- **WHEN** latency is requested for an episode whose research stage made a plan call
-- **THEN** the response reports the `research-plan` stage with one sample
+#### Scenario: Agent requests in the report
+- **WHEN** latency is requested for an episode whose research agent made three model calls
+- **THEN** the response reports the `research-agent` stage with three samples
 
 ### Requirement: Cache hits are recorded and distinguishable
 A response served from the LLM cache performs no network request. The system SHALL record such a

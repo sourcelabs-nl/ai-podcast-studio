@@ -13,8 +13,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
-import io.github.resilience4j.kotlin.retry.executeSuspendFunction
-import io.github.resilience4j.retry.RetryRegistry
 import kotlinx.coroutines.sync.withPermit
 import org.slf4j.LoggerFactory
 import org.springframework.ai.converter.BeanOutputConverter
@@ -41,7 +39,7 @@ class ArticleScoreSummarizer(
     private val articleRepository: ArticleRepository,
     private val chatClientFactory: ChatClientFactory,
     private val jsonMapper: JsonMapper,
-    private val retryRegistry: RetryRegistry,
+    private val jsonAnswerCaller: RetryingJsonAnswerCaller,
     appProperties: AppProperties
 ) {
     private val scoringProperties: ScoringProperties = appProperties.llm.scoring
@@ -161,58 +159,46 @@ class ArticleScoreSummarizer(
         )
         val prompt = buildPrompt(article, podcast, topicOfInterest)
 
-        // Resilience4j owns the attempt count and backoff. The attempt number is still tracked here
-        // because each retry escalates the prompt with a "raw JSON only" correction, which the retry
-        // API does not expose.
-        var attempt = 0
-        return retryRegistry.retry("article-scoring").executeSuspendFunction {
-            attempt++
-            val converter = BeanOutputConverter(ScoreSummarizeResult::class.java, jsonMapper)
-            val responseEntity = chatClient.prompt()
-                .user(promptForAttempt(prompt, attempt))
-                .options(
-                    OpenAiChatOptions.builder()
-                        .model(filterModelDef.model)
-                        .temperature(0.3)
-                        // A JSON score needs no deliberation, and reasoning tokens are charged as
-                        // output. Stated rather than left to whichever endpoint OpenRouter picked.
-                        .withRoutingAndReasoning(filterModelDef)
-                )
-                .call()
-                .responseEntity(converter)
-
-            val result = responseEntity.entity()
-            // Prefer the provider's own charge over the configured rates; the reported value is also
-            // persisted so the score stage can be aggregated correctly.
-            val usage = TokenUsage.fromChatResponse(responseEntity.response())
-            FocusScoredArticle(
-                article = article.copy(
-                    relevanceScore = result?.relevanceScore ?: 0,
-                    summary = result?.summary?.takeIf { it.isNotBlank() },
-                    subtopic = normalizeSubtopic(result?.subtopic, podcast),
-                    newsType = NewsType.parse(result?.newsType)?.name,
-                    developmentDate = parseDevelopmentDate(result?.developmentDate)
-                ),
-                usage = usage
+        val converter = BeanOutputConverter(ScoreSummarizeResult::class.java, jsonMapper)
+        val answer = jsonAnswerCaller.call(
+            JsonAnswerRequest(
+                chatClient = chatClient,
+                prompt = prompt,
+                options = OpenAiChatOptions.builder()
+                    .model(filterModelDef.model)
+                    .temperature(0.3)
+                    // A JSON score needs no deliberation, and reasoning tokens are charged as
+                    // output. Stated rather than left to whichever endpoint OpenRouter picked.
+                    .withRoutingAndReasoning(filterModelDef),
+                retryName = "article-scoring",
+                parse = { response -> response.result?.output?.text?.let(converter::convert) },
+                correction = ::jsonOnlyCorrection,
+                formatInstructions = converter.format
             )
-        }
+        )
+        val result = answer.value
+        // Prefer the provider's own charge over the configured rates; the reported value is also
+        // persisted so the score stage can be aggregated correctly.
+        val usage = TokenUsage.fromChatResponse(answer.response)
+        return FocusScoredArticle(
+            article = article.copy(
+                relevanceScore = result?.relevanceScore ?: 0,
+                summary = result?.summary?.takeIf { it.isNotBlank() },
+                subtopic = normalizeSubtopic(result?.subtopic, podcast),
+                newsType = NewsType.parse(result?.newsType)?.name,
+                developmentDate = parseDevelopmentDate(result?.developmentDate)
+            ),
+            usage = usage
+        )
     }
 
     /**
-     * Returns the prompt to send on [attempt], appending a correction from the second attempt on.
-     *
-     * A retry must never send the byte-identical prompt. [CachingChatModel] keys on prompt text, so
-     * a model that answered with prose instead of JSON has that unparseable answer cached: every
-     * retry would replay it from cache and fail identically in milliseconds, and because a failed
-     * article keeps a null `relevanceScore` it is picked up again by every later pipeline run,
-     * leaving it permanently unscorable. Naming the attempt keeps each retry's prompt distinct, so
-     * every attempt is a real call, and telling the model what went wrong makes the retry likelier
-     * to succeed.
+     * The correction a retry appends. A retry must never send the byte-identical prompt: a model that
+     * answered with prose instead of JSON has that answer cached, and because a failed article keeps a
+     * null `relevanceScore` it would be picked up and fail again by every later run. Naming the
+     * attempt keeps each retry a real call, and saying what went wrong makes it likelier to succeed.
      */
-    internal fun promptForAttempt(prompt: String, attempt: Int): String =
-        if (attempt <= 1) prompt else "$prompt\n\n${jsonOnlyCorrection(attempt)}"
-
-    private fun jsonOnlyCorrection(attempt: Int): String =
+    internal fun jsonOnlyCorrection(attempt: Int): String =
         "Retry $attempt: your previous response could not be parsed as JSON. Respond with the raw " +
             "JSON object only. Do not include reasoning, commentary, or markdown code fences, and " +
             "do not write anything before or after the JSON."

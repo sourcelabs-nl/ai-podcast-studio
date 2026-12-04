@@ -17,6 +17,7 @@ import com.aisummarypodcast.store.Subtopics
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import org.springframework.ai.converter.BeanOutputConverter
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -61,23 +62,25 @@ class ArticleScoreSummarizerTest {
         )
 
     private val scoreSummarizer = ArticleScoreSummarizer(
-        articleRepository, chatClientFactory, jsonMapper, testRetryRegistry(), appProperties()
+        articleRepository, chatClientFactory, jsonMapper, RetryingJsonAnswerCaller(testRetryRegistry()), appProperties()
     )
 
     private val podcast = Podcast(id = "p1", userId = "u1", name = "Tech Daily", topic = "AI engineering")
+
+    private val sentPrompts = mutableListOf<String>()
 
     private fun mockLlmResponse(result: ScoreSummarizeResult, inputTokens: Int = 500, outputTokens: Int = 80) {
         val metadata = ChatResponseMetadata.builder()
             .usage(DefaultUsage(inputTokens, outputTokens))
             .build()
-        val chatResponse = ChatResponse(listOf(Generation(AssistantMessage("{}"))), metadata)
+        val chatResponse = ChatResponse(listOf(Generation(AssistantMessage(jsonMapper.writeValueAsString(result)))), metadata)
         val responseEntity = ResponseEntity(chatResponse, result)
 
         val callResponseSpec = mockk<ChatClient.CallResponseSpec>()
-        every { callResponseSpec.responseEntity(any<StructuredOutputConverter<ScoreSummarizeResult>>()) } returns responseEntity
+        every { callResponseSpec.chatResponse() } returns responseEntity.response()
 
         val chatClientRequestSpec = mockk<ChatClient.ChatClientRequestSpec>()
-        every { chatClientRequestSpec.user(any<String>()) } returns chatClientRequestSpec
+        every { chatClientRequestSpec.user(capture(sentPrompts)) } returns chatClientRequestSpec
         every { chatClientRequestSpec.options(any()) } returns chatClientRequestSpec
         every { chatClientRequestSpec.call() } returns callResponseSpec
 
@@ -328,14 +331,14 @@ class ArticleScoreSummarizerTest {
         val metadata = ChatResponseMetadata.builder()
             .usage(DefaultUsage(500, 80))
             .build()
-        val chatResponse = ChatResponse(listOf(Generation(AssistantMessage("{}"))), metadata)
+        val chatResponse = ChatResponse(listOf(Generation(AssistantMessage(jsonMapper.writeValueAsString(successResult)))), metadata)
         val responseEntity = ResponseEntity(chatResponse, successResult)
 
         val successCallSpec = mockk<ChatClient.CallResponseSpec>()
-        every { successCallSpec.responseEntity(any<StructuredOutputConverter<ScoreSummarizeResult>>()) } returns responseEntity
+        every { successCallSpec.chatResponse() } returns responseEntity.response()
 
         val failCallSpec = mockk<ChatClient.CallResponseSpec>()
-        every { failCallSpec.responseEntity(any<StructuredOutputConverter<ScoreSummarizeResult>>()) } throws RuntimeException("LLM unavailable")
+        every { failCallSpec.chatResponse() } throws RuntimeException("LLM unavailable")
 
         val callCount = AtomicInteger(0)
         val requestSpec = mockk<ChatClient.ChatClientRequestSpec>()
@@ -388,11 +391,11 @@ class ArticleScoreSummarizerTest {
         val metadata = ChatResponseMetadata.builder()
             .usage(DefaultUsage(500, 80))
             .build()
-        val chatResponse = ChatResponse(listOf(Generation(AssistantMessage("{}"))), metadata)
+        val chatResponse = ChatResponse(listOf(Generation(AssistantMessage(jsonMapper.writeValueAsString(successResult)))), metadata)
         val responseEntity = ResponseEntity(chatResponse, successResult)
 
         val callResponseSpec = mockk<ChatClient.CallResponseSpec>()
-        every { callResponseSpec.responseEntity(any<StructuredOutputConverter<ScoreSummarizeResult>>()) } returns responseEntity
+        every { callResponseSpec.chatResponse() } returns responseEntity.response()
 
         val requestSpec = mockk<ChatClient.ChatClientRequestSpec>()
         every { requestSpec.user(any<String>()) } returns requestSpec
@@ -409,7 +412,7 @@ class ArticleScoreSummarizerTest {
         every { chatClientFactory.createForModel(podcast.userId, filterModelDef, any(), any()) } returns chatClient
 
         val summarizer = ArticleScoreSummarizer(
-            articleRepository, chatClientFactory, jsonMapper, testRetryRegistry(),
+            articleRepository, chatClientFactory, jsonMapper, RetryingJsonAnswerCaller(testRetryRegistry()),
             appProperties(ScoringProperties(concurrency = 2))
         )
         val result = summarizer.scoreSummarize(articles, podcast, filterModelDef)
@@ -429,14 +432,14 @@ class ArticleScoreSummarizerTest {
         val metadata = ChatResponseMetadata.builder()
             .usage(DefaultUsage(500, 80))
             .build()
-        val chatResponse = ChatResponse(listOf(Generation(AssistantMessage("{}"))), metadata)
+        val chatResponse = ChatResponse(listOf(Generation(AssistantMessage(jsonMapper.writeValueAsString(successResult)))), metadata)
         val responseEntity = ResponseEntity(chatResponse, successResult)
 
         val successCallSpec = mockk<ChatClient.CallResponseSpec>()
-        every { successCallSpec.responseEntity(any<StructuredOutputConverter<ScoreSummarizeResult>>()) } returns responseEntity
+        every { successCallSpec.chatResponse() } returns responseEntity.response()
 
         val failCallSpec = mockk<ChatClient.CallResponseSpec>()
-        every { failCallSpec.responseEntity(any<StructuredOutputConverter<ScoreSummarizeResult>>()) } throws RuntimeException("Transient error")
+        every { failCallSpec.chatResponse() } throws RuntimeException("Transient error")
 
         val callCount = AtomicInteger(0)
         val requestSpec = mockk<ChatClient.ChatClientRequestSpec>()
@@ -450,7 +453,7 @@ class ArticleScoreSummarizerTest {
         every { chatClientFactory.createForModel(podcast.userId, filterModelDef, any(), any()) } returns chatClient
 
         val summarizer = ArticleScoreSummarizer(
-            articleRepository, chatClientFactory, jsonMapper, testRetryRegistry(maxAttempts = 3),
+            articleRepository, chatClientFactory, jsonMapper, RetryingJsonAnswerCaller(testRetryRegistry(maxAttempts = 3)),
             appProperties(ScoringProperties(concurrency = 10))
         )
         val result = summarizer.scoreSummarize(listOf(article), podcast, filterModelDef)
@@ -564,7 +567,7 @@ class ArticleScoreSummarizerTest {
         every { chatClientFactory.createForModel(podcast.userId, filterModelDef, any(), any()) } returns chatClient
 
         val summarizer = ArticleScoreSummarizer(
-            articleRepository, chatClientFactory, jsonMapper, testRetryRegistry(maxAttempts = 3),
+            articleRepository, chatClientFactory, jsonMapper, RetryingJsonAnswerCaller(testRetryRegistry(maxAttempts = 3)),
             appProperties(ScoringProperties(concurrency = 10))
         )
         val result = summarizer.scoreSummarize(listOf(article), podcast, filterModelDef)
@@ -575,12 +578,12 @@ class ArticleScoreSummarizerTest {
 
     @Test
     fun `promptForAttempt leaves the first attempt untouched`() {
-        assertEquals("Score this", scoreSummarizer.promptForAttempt("Score this", 1))
+        assertEquals("Score this", promptForAttempt("Score this", 1))
     }
 
     @Test
     fun `promptForAttempt appends a JSON-only correction from the second attempt on`() {
-        val retried = scoreSummarizer.promptForAttempt("Score this", 2)
+        val retried = promptForAttempt("Score this", 2)
 
         assertTrue(retried.startsWith("Score this"))
         assertTrue(retried.contains("could not be parsed as JSON"))
@@ -588,7 +591,7 @@ class ArticleScoreSummarizerTest {
 
     @Test
     fun `promptForAttempt gives every attempt a distinct prompt so no retry replays a cached response`() {
-        val prompts = (1..3).map { scoreSummarizer.promptForAttempt("Score this", it) }
+        val prompts = (1..3).map { promptForAttempt("Score this", it) }
 
         assertEquals(prompts.size, prompts.distinct().size)
     }
@@ -611,7 +614,7 @@ class ArticleScoreSummarizerTest {
         every { chatClientFactory.createForModel(podcast.userId, filterModelDef, any(), any()) } returns chatClient
 
         val summarizer = ArticleScoreSummarizer(
-            articleRepository, chatClientFactory, jsonMapper, testRetryRegistry(maxAttempts = 3),
+            articleRepository, chatClientFactory, jsonMapper, RetryingJsonAnswerCaller(testRetryRegistry(maxAttempts = 3)),
             appProperties(ScoringProperties(concurrency = 10))
         )
         summarizer.scoreSummarize(listOf(article), podcast, filterModelDef)
@@ -753,4 +756,18 @@ class ArticleScoreSummarizerTest {
         assertFalse(prompts.single().contains("Topic of interest: ${podcast.topic}"))
         verify(exactly = 0) { articleRepository.save(any()) }
     }
+
+    @Test
+    fun `the scoring prompt ends with the JSON format instructions, as a structured-output call sends them`() = runTest {
+        mockLlmResponse(ScoreSummarizeResult(relevanceScore = 7, summary = "s"))
+        val article = Article(id = 1L, sourceId = "s1", title = "T", body = "Body", url = "https://e.com", contentHash = "h")
+
+        scoreSummarizer.scoreSummarize(listOf(article), podcast, filterModelDef)
+
+        val format = BeanOutputConverter(ScoreSummarizeResult::class.java, jsonMapper).format
+        assertTrue(sentPrompts.single().endsWith(System.lineSeparator() + format))
+    }
+
+    private fun promptForAttempt(prompt: String, attempt: Int): String =
+        JsonAnswerRequest<Unit>(mockk(), prompt, mockk(), "test", {}, scoreSummarizer::jsonOnlyCorrection).promptForAttempt(attempt)
 }

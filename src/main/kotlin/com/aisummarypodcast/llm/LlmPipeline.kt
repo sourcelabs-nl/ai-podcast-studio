@@ -517,7 +517,7 @@ class LlmPipeline(
         val composeContext = context.copy(
             ttsScriptGuidelines = ttsProvider.scriptGuidelines(podcast.style, podcast.pronunciations ?: emptyMap()),
             nextEpisodeDate = episodeWindowResolver.nextEpisodeDateAfter(podcast, context.episodeDate),
-            research = research(toCompose, podcast, runConfig, context),
+            research = context.precomputedResearch ?: research(toCompose, podcast, runConfig, context),
             runConfig = runConfig,
             articleTopics = composeArticles.mapNotNull { filtered ->
                 val id = filtered.article.id ?: return@mapNotNull null
@@ -526,8 +526,8 @@ class LlmPipeline(
         )
 
         // Retried only on a transient provider fault (see the `compose` instance): an invalid or
-        // incomplete completion, or an I/O failure. A speaker-tag failure must NOT land here —
-        // RoleTagValidationAdvisor already re-issues the request up to twice inside the call, and
+        // incomplete completion, or an I/O failure. A speaker-tag failure must NOT land here:
+        // the compose agent already re-issues the request up to twice inside the call, and
         // retrying the whole call would multiply the attempts and the cost of the pipeline's most
         // expensive stage. Before this, one `finish_reason is null` discarded ten minutes of
         // generation and failed the episode, while every cheaper stage around it retried.
@@ -576,7 +576,7 @@ class LlmPipeline(
         val composeContext = context.copy(
             ttsScriptGuidelines = ttsProvider.scriptGuidelines(podcast.style, podcast.pronunciations ?: emptyMap()),
             nextEpisodeDate = episodeWindowResolver.nextEpisodeDateAfter(podcast, context.episodeDate),
-            research = research(articles, podcast, runConfig, context),
+            research = context.precomputedResearch ?: research(articles, podcast, runConfig, context),
             runConfig = runConfig
         )
 
@@ -726,6 +726,20 @@ class LlmPipeline(
             script = compositionResult.script,
             articleIds = toCompose.map { it.id!! }
         )
+    }
+
+    /**
+     * Runs the research that [compose] would run for the same articles and context, for a caller
+     * that keeps it as its own step and hands it back in [ComposeContext.precomputedResearch].
+     */
+    suspend fun researchForCompose(
+        filteredArticles: List<FilteredArticle>,
+        podcast: Podcast,
+        context: ComposeContext
+    ): PreComposeResearch {
+        val runConfig = context.runConfig ?: RunConfig.resolve(appProperties, podcast)
+        val toCompose = capForCompose(distinctForCompose(filteredArticles, podcast)).map { it.article }
+        return research(toCompose, podcast, runConfig, context)
     }
 
     /**

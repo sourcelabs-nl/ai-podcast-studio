@@ -5,6 +5,18 @@ so recent activity reads with `grep "^## \[" knowledge/log*.md | head -10`. Past
 months move unchanged into `log-archive-YYYY-MM.md` once this file grows past a
 screen.
 
+## [2026-12-04] Lint
+
+Covered every entry. Shape, required fields, status values, indexes, wikilinks, em-dashes and edit-history wording were clean; the only dangling wikilink is still in the unchanged `log-archive-2026-09.md`. Fixed: the `evals/` index line for `spring-ai-agent-graph-vs-pipeline-runner` follows the entry's new `answers`, and `compose-reasoning-and-routing-2026-09` now says research runs as an agent and links to the migration entry. Open, each needing a decision: `evals/` holds 16 entries on four subjects (compose and episode observations, judge and scoring, pipeline experiments, pipeline architecture), past the size where a split is worth proposing; `stale_after` falls due between 2026-12-15 and 2026-12-30 for 11 entries (earliest `curiosity-hooks-ablation`, `judge-calibration-episode-209`, `server-side-web-search-on-the-jvm`); the earlier open items on `jev-decisions-endpoint.md` size, the September experiment merge, TTS cost figures that disagree, and the mutation-testing test count stand.
+
+## [2026-12-04] Record
+
+`evals/spring-ai-agent-graph-vs-pipeline-runner.md`: production migrated. Every run type now runs as one checkpointed graph; the final delta against `origin/main` is +1,197 and -573 lines in `src/main` (net +624), so the migration added code instead of saving it. Scoring and dedup stay on `RetryingJsonAnswerCaller` because the agent caller does not retry provider errors. Live kill tests: a run killed during TTS resumed with no new dedup, research or compose call (episode 351); one killed during research reran research (4 calls) because a node is checkpointed only when it completes (episode 352).
+
+## [2026-12-04] Record
+
+`evals/spring-ai-agent-graph-vs-pipeline-runner.md`: on episode 337's article set the graph agents judged 0.89 and 0.89 against 0.81 and 0.78 for the PipelineRunner (2 runs each, a signal only), with costs within noise. Resume after a crash reruns only compose once research is its own node. The framework saves no code; the user decided on 2026-12-04 to migrate production to it.
+
 ## [2026-10-30] Lint
 
 Covered every entry, read in full. Fixed: the log's own header had the new Record entry spliced into its description sentence, so the header is restored and the Record sits below it; `tts/reasoning-directions.md` used `runs_reached_model` where every other experiment says `runs_reaching_model` and lacked `cache_bypassed`, both now present; its comparison to a pace cue claimed more than the data shows and is reworded, and `pace-reducing-steering-instructions.md` and `unanchored-opening-cues.md` now link back to it; the `method` of `models-and-apis/jev-decisions-endpoint.md` listed run (3) before runs (1) and (2) and is reordered. Shape, `stale_after` (earliest 2026-12-15), indexes, wikilinks, em-dashes and edit-history wording were otherwise clean. Open, each needing a decision: whether Reasoning directions on a speaker's first turn escape the first-turn strip described in `unanchored-opening-cues` (untested); the `evals/` split (15 entries on three subjects), the oversized `jev-decisions-endpoint.md`, the merge of the two September compose and pipeline experiments, and the TTS cost figures that disagree across `structured-output-for-scripts`, `pipeline-experiments-2026-09` and `episode-208-vs-209`, all as listed in earlier lints; `references/mutation-testing-ai-written-tests.md` still quotes about 1,800 tests; the only dangling wikilink is in the unchanged `log-archive-2026-09.md`; three `draft` entries in `references/` from 2026-09 remain unconfirmed.

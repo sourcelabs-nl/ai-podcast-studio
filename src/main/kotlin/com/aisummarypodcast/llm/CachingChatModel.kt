@@ -205,7 +205,7 @@ class CachingChatModel(
 
     /**
      * A prompt that ends in a user turn after the model's own turn is a correction retry (see
-     * [RoleTagValidationAdvisor]). Its key includes the correction text, so no later call can look
+     * [com.aisummarypodcast.agent.AgentScriptGenerator]). Its key includes the correction text, so no later call can look
      * it up. A tool loop's final turn ends in a tool message and is not affected.
      */
     private fun isCorrectionPrompt(prompt: Prompt): Boolean =

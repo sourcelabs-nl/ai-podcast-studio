@@ -1,5 +1,7 @@
 package com.aisummarypodcast.llm
 
+import com.aisummarypodcast.agent.AgentScriptGenerator
+
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.config.BriefingProperties
 import com.aisummarypodcast.config.EncryptionProperties
@@ -11,6 +13,7 @@ import com.aisummarypodcast.store.PodcastStyle
 import com.aisummarypodcast.store.TtsProviderType
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -38,12 +41,15 @@ class TaggedScriptComposerTest {
     private val model = ResolvedModel(provider = "openrouter", model = "test-model", cost = null, stage = PipelineStage.COMPOSE)
     private val chatModel = mockk<ChatModel>()
     private val chatClientFactory = mockk<ChatClientFactory>()
-    private val composer = TaggedScriptComposer(appProperties, chatClientFactory, PromptVarietyPicker(), TopicOrderExtractor(JsonMapper.builder().build()))
+    private val topicOrderExtractor = TopicOrderExtractor(JsonMapper.builder().build())
+    private val composer = TaggedScriptComposer(
+        appProperties, AgentScriptGenerator(chatClientFactory, appProperties, topicOrderExtractor), PromptVarietyPicker(), topicOrderExtractor
+    )
 
     init {
         every { chatModel.getOptions() } returns mockk(relaxed = true)
         every { chatModel.getDefaultOptions() } returns mockk(relaxed = true)
-        every { chatClientFactory.createForModel(any(), any(), any(), any()) } returns ChatClient.builder(chatModel).build()
+        every { chatClientFactory.createChatModel(any(), any(), any(), any()) } returns chatModel
     }
 
     private fun podcast(style: PodcastStyle) = Podcast(
