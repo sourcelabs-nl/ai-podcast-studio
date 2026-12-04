@@ -184,6 +184,37 @@ graph LR
 
 </details>
 
+The graph below is the route a run takes. A diamond is the run spec deciding where to start, every box is a step, and a checkpoint is saved when a step completes, so a retry continues at the step after the last checkpoint.
+
+![The checkpointed episode graph](docs/images/readme-08-step-5-publishing-and-recovering-from-failures.svg)
+
+<details><summary>Diagram source</summary>
+
+```mermaid
+graph TD
+    RUN["Episode run<br/>(one checkpointed graph)"]:::platform --> ROUTE
+    ROUTE{"Run spec:<br/>where to start?"}:::decision
+    ROUTE -->|"scheduled, manual,<br/>re-run of a day"| SELW["select-window<br/>score the window"]:::service
+    ROUTE -->|focus episode| SELF["select-focus"]:::service
+    ROUTE -->|"retry after<br/>dedup was saved"| LINK["load-linked"]:::service
+    ROUTE -->|"regenerate, experiment,<br/>feedback rewrite"| SET["load-article-set"]:::service
+    ROUTE -->|"script exists,<br/>only audio failed"| FIN["finalize-existing"]:::service
+    SELW --> DEDUP["dedup<br/>Jev gate and clustering"]:::service
+    SELW -->|nothing eligible| NONE["nothing-to-compose<br/>drop the episode"]:::muted
+    DEDUP -->|all duplicates| NONE
+    DEDUP --> RES["research<br/>web-search agent"]:::service
+    SELF --> RES
+    LINK --> RES
+    SET --> RES
+    RES --> COMP["compose<br/>script agent"]:::service
+    COMP -->|normal run| DEL["deliver<br/>audio and publishing"]:::outcome
+    COMP -->|experiment| SAND["sandbox<br/>never published"]:::outcome
+    COMP -->|review feedback| REV["rewrite-for-review"]:::outcome
+    CP[("Checkpoint store<br/>after every step")]:::datastore -.->|retry resumes here| ROUTE
+```
+
+</details>
+
 Each user can create multiple podcasts, each with its own sources, topic, language, models, TTS provider/voices, style, and generation schedule. See [docs/configuration.md](docs/configuration.md) for every setting.
 
 ## Episode Windows and Re-Running a Past Day
@@ -370,7 +401,7 @@ A small Spring Boot backend handles everything (polling sources, running the LLM
 
 Background work runs on Kotlin coroutines rather than thread pools: coroutine roots never block, blocking I/O (HTTP, database, file, TTS) is confined to `Dispatchers.IO`, transactional work stays on one dispatcher, and provider and publisher abstractions are `suspend` functions. Manually triggered generation follows the same rule: the request starts the run in the background and returns immediately, reporting a conflict if that podcast is already generating.
 
-![Architecture](docs/images/readme-08-architecture.svg)
+![Architecture](docs/images/readme-09-architecture.svg)
 
 <details><summary>Diagram source</summary>
 
