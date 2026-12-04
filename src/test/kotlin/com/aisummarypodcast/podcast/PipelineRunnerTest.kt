@@ -34,6 +34,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -573,5 +575,119 @@ class PipelineRunnerTest {
         )
 
         assertNull(checkpointStore.getLatestSnapshot(PipelineGraphFactory.runIdentificationOf(7L)))
+    }
+
+    // --- Review findings: nothing to compose on retry, timeouts, cancellation, dedup order --------
+
+    @Test
+    fun `a retry after an empty selection selects again rather than replaying the empty checkpoint`() = runTest {
+        stubSelection()
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, any()) } returns null andThen listOf(article)
+        every { episodeService.failEpisode(podcast, any(), episode) } returns episode
+
+        assertInstanceOf(RunResult.Failed::class.java, runner.run(spec(RunPurpose.RETRY)))
+        assertNull(checkpointStore.getLatestSnapshot(PipelineGraphFactory.runIdentificationOf(7L)))
+
+        assertEquals(RunResult.Completed(episode), runner.run(spec(RunPurpose.RETRY)))
+        coVerify(exactly = 2) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a provider timeout fails the episode rather than passing for a cancellation`() = runTest {
+        stubSelection()
+        every { episodeService.findRecentFocusEpisodes("p1") } returns emptyList()
+        coEvery { llmPipeline.compose(any(), podcast, any(), any()) } throws java.net.SocketTimeoutException("timeout")
+        every { episodeService.failEpisode(podcast, "timeout", episode) } returns episode
+
+        val result = runner.run(spec(RunPurpose.MANUAL))
+
+        assertEquals(RunResult.Failed(episode, "timeout"), result)
+    }
+
+    @Test
+    fun `a cancelled run is not failed, and a cancelled run a retry cannot continue drops its checkpoint`() {
+        val linked = LinkedArticlesResult(listOf(article), listOf("Topic"), mapOf(1L to "Topic"), emptyMap())
+        val started = java.util.concurrent.CountDownLatch(1)
+        coEvery { llmPipeline.recompose(any(), any(), any(), any()) } answers {
+            started.countDown()
+            Thread.sleep(30_000)
+            error("not cancelled")
+        }
+
+        kotlinx.coroutines.runBlocking {
+            val job = launch(kotlinx.coroutines.Dispatchers.IO) {
+                runner.run(
+                    RunSpec(podcast, episode, RunPurpose.EXPERIMENT, RunInput.ArticleSet(linked, window), ResumePoint.COMPOSE,
+                        RunOutcome.Sandbox)
+                )
+            }
+            started.await()
+            job.cancelAndJoin()
+        }
+
+        verify(exactly = 0) { episodeService.failEpisode(any(), any(), any()) }
+        assertNull(checkpointStore.getLatestSnapshot(PipelineGraphFactory.runIdentificationOf(7L)))
+    }
+
+    @Test
+    fun `a failed feedback recompose drops its checkpoint`() = runTest {
+        every { episodeService.findLinkedArticlesAndTopics(7L) } returns LinkedArticlesResult(listOf(article), emptyList(), emptyMap())
+        coEvery { llmPipeline.scoreForFocus(any(), any(), any(), any(), any(), any()) } returns focusSelection
+        coEvery { llmPipeline.compose(any(), any(), any(), any()) } throws IllegalStateException("down")
+        every { episodeService.clearPipelineStage(7L) } returns Unit
+
+        runner.run(
+            spec(RunPurpose.RECOMPOSE, input = RunInput.Focus("Opus", window), resumePoint = ResumePoint.COMPOSE,
+                outcome = RunOutcome.Review("shorter"))
+        )
+
+        assertNull(checkpointStore.getLatestSnapshot(PipelineGraphFactory.runIdentificationOf(7L)))
+    }
+
+    @Test
+    fun `a failing checkpoint removal does not keep the episode from being failed`() = runTest {
+        // The first removal, of a stale checkpoint before the run, works; the one after the failure does not.
+        var deletes = 0
+        val brokenStore = object : org.springframework.ai.agent.checkpoint.CheckpointStore by checkpointStore {
+            override fun delete(run: org.springframework.ai.agent.RunIdentification) {
+                if (deletes++ > 0) throw IllegalStateException("db locked")
+            }
+        }
+        val brokenRunner = PipelineRunner(
+            PipelineGraphFactory(llmPipeline, episodeService, episodeWindowResolver, articleRepository, eventPublisher, brokenStore),
+            episodeService, eventPublisher, brokenStore, appProperties, JsonMapper.builder().build()
+        )
+        val linked = LinkedArticlesResult(listOf(article), listOf("Topic"), mapOf(1L to "Topic"), emptyMap())
+        coEvery { llmPipeline.recompose(any(), any(), any(), any()) } throws IllegalStateException("down")
+        every { episodeService.failEpisode(podcast, "down", episode) } returns episode
+
+        val result = brokenRunner.run(
+            RunSpec(podcast, episode, RunPurpose.REGENERATE, RunInput.ArticleSet(linked, window), ResumePoint.COMPOSE, RunOutcome.Deliver())
+        )
+
+        assertEquals(RunResult.Failed(episode, "down"), result)
+    }
+
+    @Test
+    fun `compose gets the dedup selection in dedup order, whatever links the episode still holds`() = runTest {
+        val second = article.copy(id = 2L, title = "B")
+        val stale = article.copy(id = 3L, title = "Stale")
+        val ordered = dedupResult.copy(
+            filteredArticles = listOf(FilteredArticle(second, topic = "Topic"), FilteredArticle(article, followUpContext = "follow", topic = "Topic"))
+        )
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, any()) } returns listOf(article, second)
+        every { articleRepository.findAllById(listOf(1L, 2L)) } returns listOf(second, article)
+        coEvery { llmPipeline.dedup(listOf(article, second), podcast, config, 7L, any()) } returns ordered
+        every { episodeService.saveDedupResults(episode, ordered) } returns Unit
+        every { episodeService.findLinkedArticlesAndTopics(7L) } returns
+            LinkedArticlesResult(listOf(stale, article, second), listOf("Topic"), mapOf(1L to "Topic", 2L to "Topic", 3L to "Old"), mapOf(1L to "follow"))
+        every { episodeService.findRecentFocusEpisodes("p1") } returns emptyList()
+        coEvery { llmPipeline.compose(any(), podcast, any(), any()) } returns composeResult
+        every { episodeService.saveComposeResult(episode, composeResult) } returns Unit
+        coEvery { episodeService.finalizeEpisode(episode, podcast, listOf("Topic"), true) } returns episode
+
+        runner.run(spec(RunPurpose.MANUAL))
+
+        coVerify { llmPipeline.compose(ordered.filteredArticles, podcast, any(), any()) }
     }
 }

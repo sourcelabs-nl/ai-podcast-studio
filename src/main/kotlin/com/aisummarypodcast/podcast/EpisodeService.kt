@@ -391,8 +391,13 @@ class EpisodeService(
         }
     }
 
+    /**
+     * Replaces the episode's article links with the dedup selection. A dedup that runs again after a
+     * crash, before its checkpoint was saved, must not leave the first selection's links behind.
+     */
     @Transactional
     fun saveDedupResults(episode: Episode, dedupResult: DedupStageResult) {
+        episodeArticleRepository.deleteAllByEpisodeId(episode.id!!)
         val topicOrderMap = dedupResult.topicLabels.withIndex().associate { (index, label) -> label to index }
         for (fa in dedupResult.filteredArticles) {
             val topic = fa.topic

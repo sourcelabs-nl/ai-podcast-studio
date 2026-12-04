@@ -50,7 +50,7 @@ class AgentScriptGenerator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: RunException) {
-            if (e.causedByInterrupt()) throw CancellationException("Compose agent interrupted").apply { initCause(e) }
+            if (e.isCancellationOfCaller()) throw CancellationException("Compose agent interrupted").apply { initCause(e) }
             // The node's own failure (rejected script, provider error) is the episode's failure.
             throw e.cause ?: e
         }

@@ -89,7 +89,7 @@ class PipelineGraphFactory(
                 episodeService.saveDedupResults(context.episode, result)
                 if (!isRetry) stageEvent(context, "dedup_saved", mapOf("articleCount" to result.filteredArticles.size))
             }
-            DedupOutcome(selected.episodeId, hasArticles = result != null)
+            DedupOutcome(selected.episodeId, result?.filteredArticles.orEmpty().mapNotNull { it.article.id })
         }
 
         val selectFocus = node<PipelineRunInput, ArticlesToCompose>("select-focus") { input ->
@@ -170,7 +170,7 @@ class PipelineGraphFactory(
         }
 
         val nothingToCompose = node<NothingSelected, PipelineRunOutput>("nothing-to-compose") { nothing ->
-            if (isRetry) throw IllegalStateException(nothing.retryFailure)
+            if (isRetry) throw NothingToComposeOnRetryException(nothing.retryFailure)
             episodeService.deleteGeneratingEpisode(nothing.episodeId)
             PipelineRunOutput(nothing.episodeId, PipelineRunStatus.NOTHING_TO_COMPOSE)
         }
@@ -186,10 +186,12 @@ class PipelineGraphFactory(
             NothingSelected(it.episodeId, "No eligible articles for retry in window ${windowOf(context)}")
         }
         edge(selectWindow, dedup)
-        transformingEdge(dedup, nothingToCompose, { !it.hasArticles }) {
+        transformingEdge(dedup, nothingToCompose, { it.articleIds.isEmpty() }) {
             NothingSelected(it.episodeId, "All articles filtered as duplicates during retry")
         }
-        transformingEdge(dedup, research, { it.hasArticles }) { ArticlesToCompose(it.episodeId, ComposeSource.DEDUPED) }
+        transformingEdge(dedup, research, { it.articleIds.isNotEmpty() }) {
+            ArticlesToCompose(it.episodeId, ComposeSource.DEDUPED, articleIds = it.articleIds)
+        }
         selectFocus then research
         loadLinked then research
         loadArticleSet then research
@@ -252,8 +254,9 @@ class PipelineGraphFactory(
         return when (toCompose.source) {
             ComposeSource.DEDUPED -> {
                 val linked = episodeService.findLinkedArticlesAndTopics(toCompose.episodeId)
+                val byId = linked.articles.associateBy { it.id }
                 ComposeInput(
-                    linked.articles.map {
+                    toCompose.articleIds.mapNotNull { byId[it] }.map {
                         FilteredArticle(it, followUpContext = linked.followUpAnnotations[it.id], topic = linked.articleTopics[it.id])
                     },
                     base.copy(

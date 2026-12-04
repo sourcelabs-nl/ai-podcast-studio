@@ -32,7 +32,7 @@ class WebSearchTool(
         val results = try {
             researchService.search(userId, query, RESULTS_PER_QUERY).results
         } catch (e: Exception) {
-            if (e.causedByInterrupt()) throw e
+            if (Thread.currentThread().isInterrupted || e.causedByInterrupt()) throw e
             log.warn("[Research] Agent web search failed for query '{}': {}", query, e.message)
             return "The search failed. Try another query or answer with what you have."
         }

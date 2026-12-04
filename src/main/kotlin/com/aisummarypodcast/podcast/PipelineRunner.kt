@@ -5,7 +5,8 @@ import com.aisummarypodcast.agent.PipelineGraphFactory
 import com.aisummarypodcast.agent.PipelineRunInput
 import com.aisummarypodcast.agent.PipelineRunStatus
 import com.aisummarypodcast.agent.ProgressCallback
-import com.aisummarypodcast.agent.causedByInterrupt
+import com.aisummarypodcast.agent.NothingToComposeOnRetryException
+import com.aisummarypodcast.agent.isCancellationOfCaller
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.llm.RunConfig
 import com.aisummarypodcast.store.Episode
@@ -14,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
 import org.springframework.ai.agent.RunException
+import org.springframework.ai.agent.RunIdentification
 import org.springframework.ai.agent.checkpoint.CheckpointStore
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
@@ -66,10 +68,21 @@ class PipelineRunner(
                 )
             }
         } catch (e: CancellationException) {
+            if (!isResumableByRetry(spec)) dropCheckpoint(runId)
             throw e
         } catch (e: Exception) {
-            if (!isResumableByRetry(spec)) checkpointStore.delete(runId)
-            fail(spec, episode, e)
+            val result = fail(spec, episode, e)
+            if (!isResumableByRetry(spec) || e is NothingToComposeOnRetryException) dropCheckpoint(runId)
+            result
+        }
+    }
+
+    /** A checkpoint that cannot be resumed is removed; failing to remove it must not fail the run's handling. */
+    private fun dropCheckpoint(runId: RunIdentification) {
+        try {
+            checkpointStore.delete(runId)
+        } catch (e: Exception) {
+            log.warn("[Pipeline] Could not remove checkpoint {}: {}", runId.runId(), e.message)
         }
     }
 
@@ -88,7 +101,7 @@ class PipelineRunner(
         try {
             runInterruptible(Dispatchers.IO) { call() }
         } catch (e: RunException) {
-            if (e.causedByInterrupt()) throw CancellationException("Run for episode $episodeId cancelled").apply { initCause(e) }
+            if (e.isCancellationOfCaller()) throw CancellationException("Run for episode $episodeId cancelled").apply { initCause(e) }
             throw (e.cause as? Exception) ?: e
         }
 

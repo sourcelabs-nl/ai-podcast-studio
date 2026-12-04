@@ -25,6 +25,7 @@ class PipelineGraphContext(
     val runConfig: RunConfig,
     val onProgress: ProgressCallback
 ) {
+    @Volatile
     var finished: Episode? = null
 
     val episode: Episode
@@ -48,8 +49,8 @@ data class WindowSelection(val episodeId: Long, val articleIds: List<Long>)
 /** Nothing is left to compose. A retry fails with [retryFailure]; any other run deletes its episode. */
 data class NothingSelected(val episodeId: Long, val retryFailure: String)
 
-/** Whether dedup left anything to compose. Its links are saved on the episode. */
-data class DedupOutcome(val episodeId: Long, val hasArticles: Boolean)
+/** What dedup selected, in its order; empty when nothing is left. Its links are saved on the episode. */
+data class DedupOutcome(val episodeId: Long, val articleIds: List<Long>)
 
 /** Where research and compose read their articles from. */
 enum class ComposeSource {
@@ -97,7 +98,9 @@ data class FocusScore(
 data class ArticlesToCompose(
     val episodeId: Long,
     val source: ComposeSource,
-    val focusScores: List<FocusScore> = emptyList()
+    val focusScores: List<FocusScore> = emptyList(),
+    /** The dedup selection in dedup order, for [ComposeSource.DEDUPED]. */
+    val articleIds: List<Long> = emptyList()
 )
 
 /** What research found; kept in the checkpoint, so a resumed compose does not research again. */
@@ -121,6 +124,12 @@ data class PipelineRunOutput(val episodeId: Long, val status: PipelineRunStatus)
 
 /** The articles and compose context research and compose of one run share. */
 data class ComposeInput(val articles: List<FilteredArticle>, val context: ComposeContext)
+
+/**
+ * A retry found nothing to compose. Its checkpoint is never kept: resuming it would replay the empty
+ * selection instead of selecting again.
+ */
+class NothingToComposeOnRetryException(message: String) : IllegalStateException(message)
 
 /** The step a fresh run starts at, chosen from its spec. */
 internal enum class FirstStep { FINALIZE_EXISTING, SELECT_WINDOW, SELECT_FOCUS, LOAD_LINKED, LOAD_ARTICLE_SET }

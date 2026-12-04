@@ -33,6 +33,7 @@ import io.mockk.justRun
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.test.runTest
 import org.springframework.context.ApplicationEventPublisher
 
@@ -56,6 +57,7 @@ class EpisodeServiceTest {
     private val episodeArticleRepository = mockk<EpisodeArticleRepository> {
         every { save(any()) } answers { firstArg() }
         every { insertIgnore(any(), any(), any(), any(), any()) } returns Unit
+        every { deleteAllByEpisodeId(any()) } returns Unit
     }
     private val articleRepository = mockk<ArticleRepository> {
         every { findById(any<Long>()) } returns Optional.empty()
@@ -502,6 +504,26 @@ class EpisodeServiceTest {
         verify { episodeArticleRepository.insertIgnore(5L, 10L, "AI Safety", 0) }
         verify { episodeArticleRepository.insertIgnore(5L, 20L, "New Releases", 1) }
         verify { episodeRepository.save(match { it.filterModel == "anthropic/claude-haiku-4.5" && it.llmInputTokens == 200 && it.llmOutputTokens == 100 }) }
+    }
+
+    @Test
+    fun `saveDedupResults replaces links an earlier dedup of the same episode left behind`() {
+        val episode = Episode(id = 5L, podcastId = "p1", generatedAt = "now", scriptText = "", status = EpisodeStatus.GENERATING)
+        val article = Article(id = 10L, sourceId = "s1", title = "A1", body = "body", url = "https://example.com/1", contentHash = "h1")
+        val dedupResult = DedupStageResult(
+            filteredArticles = listOf(FilteredArticle(article, topic = "AI Safety")),
+            filterModel = "f", dedupModel = "d", usage = TokenUsage(1, 1), followUpAnnotations = emptyMap(),
+            topicLabels = listOf("AI Safety"), dedupCostCents = 1, dedupCostSource = LlmCostSource.TABLE
+        )
+        every { episodeRepository.findById(5L) } returns Optional.of(episode)
+        every { episodeRepository.save(any()) } answers { firstArg() }
+
+        episodeService.saveDedupResults(episode, dedupResult)
+
+        verifyOrder {
+            episodeArticleRepository.deleteAllByEpisodeId(5L)
+            episodeArticleRepository.insertIgnore(5L, 10L, "AI Safety", 0)
+        }
     }
 
     @Test

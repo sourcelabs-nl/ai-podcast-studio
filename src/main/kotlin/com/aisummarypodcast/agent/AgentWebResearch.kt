@@ -45,7 +45,7 @@ class AgentWebResearch(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e.causedByInterrupt()) throw CancellationException("Research agent interrupted").apply { initCause(e) }
+            if (e.isCancellationOfCaller()) throw CancellationException("Research agent interrupted").apply { initCause(e) }
             log.warn("[Research] Research agent failed for podcast '{}', keeping {} sources: {}",
                 request.podcast.id, tool.sources.size, e.message)
         }

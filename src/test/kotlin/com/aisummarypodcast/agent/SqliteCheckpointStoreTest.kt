@@ -111,9 +111,10 @@ class SqliteCheckpointStoreTest {
         PipelineRunInput(7L).let { assertEquals(it, readBack(it)) }
         WindowSelection(7L, listOf(12L, 11L)).let { assertEquals(it, readBack(it)) }
         NothingSelected(7L, "No eligible articles").let { assertEquals(it, readBack(it)) }
-        DedupOutcome(7L, hasArticles = true).let { assertEquals(it, readBack(it)) }
+        DedupOutcome(7L, listOf(12L, 11L)).let { assertEquals(it, readBack(it)) }
         assertEquals(focused, readBack(focused))
         ResearchedArticles(focused, research).let { assertEquals(it, readBack(it)) }
+        ArticlesToCompose(7L, ComposeSource.DEDUPED, articleIds = listOf(12L, 11L)).let { assertEquals(it, readBack(it)) }
         ComposedScript(7L, ComposeSource.DEDUPED, listOf("Topic A")).let { assertEquals(it, readBack(it)) }
         ComposedScript(7L, ComposeSource.ARTICLE_SET, listOf("Topic A"), articleSetResult).let { assertEquals(it, readBack(it)) }
         PipelineRunOutput(7L, PipelineRunStatus.COMPLETED).let { assertEquals(it, readBack(it)) }
