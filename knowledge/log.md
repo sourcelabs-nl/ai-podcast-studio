@@ -5,6 +5,10 @@ so recent activity reads with `grep "^## \[" knowledge/log*.md | head -10`. Past
 months move unchanged into `log-archive-YYYY-MM.md` once this file grows past a
 screen.
 
+## [2026-12-04] Record
+
+`evals/spring-ai-agent-graph-vs-pipeline-runner.md`: on episode 337's article set the graph agents judged 0.89 and 0.89 against 0.81 and 0.78 for the PipelineRunner (2 runs each, a signal only), with costs within noise. Resume after a crash reruns only compose once research is its own node. The framework saves no code; the user decided on 2026-12-04 to migrate production to it.
+
 ## [2026-10-30] Lint
 
 Covered every entry, read in full. Fixed: the log's own header had the new Record entry spliced into its description sentence, so the header is restored and the Record sits below it; `tts/reasoning-directions.md` used `runs_reached_model` where every other experiment says `runs_reaching_model` and lacked `cache_bypassed`, both now present; its comparison to a pace cue claimed more than the data shows and is reworded, and `pace-reducing-steering-instructions.md` and `unanchored-opening-cues.md` now link back to it; the `method` of `models-and-apis/jev-decisions-endpoint.md` listed run (3) before runs (1) and (2) and is reordered. Shape, `stale_after` (earliest 2026-12-15), indexes, wikilinks, em-dashes and edit-history wording were otherwise clean. Open, each needing a decision: whether Reasoning directions on a speaker's first turn escape the first-turn strip described in `unanchored-opening-cues` (untested); the `evals/` split (15 entries on three subjects), the oversized `jev-decisions-endpoint.md`, the merge of the two September compose and pipeline experiments, and the TTS cost figures that disagree across `structured-output-for-scripts`, `pipeline-experiments-2026-09` and `episode-208-vs-209`, all as listed in earlier lints; `references/mutation-testing-ai-written-tests.md` still quotes about 1,800 tests; the only dangling wikilink is in the unchanged `log-archive-2026-09.md`; three `draft` entries in `references/` from 2026-09 remain unconfirmed.
