@@ -71,11 +71,44 @@ rule is worded the way it is gets written down where whoever changes it next wil
 Watching your sources, recording the audio and publishing the episode are not LLM stages and cost
 nothing per token. The five steps below walk through the whole run in order, stages and all.
 
+### How a run flows
+
+Every episode run executes as one graph of steps, and the run spec picks where it starts. The diamond is the run spec deciding where to start, every box is a step, and a checkpoint is saved when a step completes, so a retry continues at the step after the last checkpoint.
+
+![The checkpointed episode graph](docs/images/readme-03-how-a-run-flows.svg)
+
+<details><summary>Diagram source</summary>
+
+```mermaid
+graph TD
+    RUN["Episode run<br/>(one checkpointed graph)"]:::platform --> ROUTE
+    ROUTE{"Run spec:<br/>where to start?"}:::decision
+    ROUTE -->|"scheduled, manual,<br/>re-run of a day"| SELW["select-window<br/>score the window"]:::service
+    ROUTE -->|focus episode| SELF["select-focus"]:::service
+    ROUTE -->|"retry after<br/>dedup was saved"| LINK["load-linked"]:::service
+    ROUTE -->|"regenerate, experiment,<br/>feedback rewrite"| SET["load-article-set"]:::service
+    ROUTE -->|"script exists,<br/>only audio failed"| FIN["finalize-existing"]:::service
+    SELW --> DEDUP["dedup<br/>Jev gate and clustering"]:::service
+    SELW -->|nothing eligible| NONE["nothing-to-compose<br/>drop the episode"]:::muted
+    DEDUP -->|all duplicates| NONE
+    DEDUP --> RES["research<br/>web-search agent"]:::service
+    SELF --> RES
+    LINK --> RES
+    SET --> RES
+    RES --> COMP["compose<br/>script agent"]:::service
+    COMP -->|normal run| DEL["deliver<br/>audio and publishing"]:::outcome
+    COMP -->|experiment| SAND["sandbox<br/>never published"]:::outcome
+    COMP -->|review feedback| REV["rewrite-for-review"]:::outcome
+    CP[("Checkpoint store<br/>after every step")]:::datastore -.->|retry resumes here| ROUTE
+```
+
+</details>
+
 ### Step 1: Watching your sources
 
 The app polls your sources continuously in the background, on whatever interval you set per source. Different sites are checked in parallel; sources that share the same host are checked one at a time with a small delay so you don't get rate-limited (this matters for community-run services like Nitter). Every feed request has a connect and read timeout, and each source's whole poll is capped (10 minutes by default), so a connection that dies silently, for instance while the machine sleeps, fails and is retried later instead of stalling polling for every other source, and a dropped connection (reset, refused) is retried once after a few seconds before it counts as a failure. If a source keeps failing, the app slows down its polling automatically and eventually disables it if the failures look permanent (a 404 or a dead DNS, for example). A client error counts as permanent unless its status asks to be retried (a 408 or a 429), so the dashboard flags a source that is never coming back straight away rather than after hours of backoff. New posts are deduplicated across your sources so an X account and its Nitter mirror don't both add the same content. A feed item that carries no publication date is dated with the moment it was first seen, the latest it can have been published, so it still lands in the right episode window. An item is stored once per URL: a feed that re-serves an item under a URL the source already has is skipped even when its text was edited, except for website sources, whose single URL is watched precisely because its content changes.
 
-![Watching your sources](docs/images/readme-03-step-1-watching-your-sources.svg)
+![Watching your sources](docs/images/readme-04-step-1-watching-your-sources.svg)
 
 <details><summary>Diagram source</summary>
 
@@ -99,7 +132,7 @@ Most of that work happens before generation starts: when polling a source finish
 
 Which articles are on the table is decided by the episode's window rather than by how old an article is, and a window is only worth composing once the sources have caught up with it. See [Episode windows and re-running a past day](#episode-windows-and-re-running-a-past-day).
 
-![Picking what's worth covering](docs/images/readme-04-step-2-picking-what-s-worth-covering.svg)
+![Picking what's worth covering](docs/images/readme-05-step-2-picking-what-s-worth-covering.svg)
 
 <details><summary>Diagram source</summary>
 
@@ -126,7 +159,7 @@ Before the writer is called, a research stage looks up prior coverage in a full-
 
 A few guards keep this stage predictable: the number of articles fed into a single compose request is capped to the highest-relevance ones so a big backlog can't blow past the model's context, both the compose request and the topic-grouping call ahead of it bound their output tokens (the grouping budget scales with how many articles it has to sort, and a response the model truncates is salvaged rather than thrown away), each stage has a timeout sized to what that stage actually takes rather than one value shared across the pipeline, every request to OpenRouter states the quantizations it will accept and insists the endpoint honour the parameters it sends (the same model is served by two dozen endpoints of varying fidelity, and a lossy one follows instructions worse), each stage states its own reasoning budget, in the form the routed provider actually reads, rather than omitting it and inheriting whatever the routed model happens to do by default (composition plans ahead; topic grouping, scoring and the recap ask for none, since reasoning tokens are billed as output and are drawn from the same allowance as the answer itself, which on a model that reasons by default is enough to consume the whole budget and return nothing), the compose call is retried on a transient provider fault so one malformed response doesn't discard the whole run, and for dialogue and interview styles the speaker tags the model emits are checked against the podcast's configured roles. An invalid tag (a leaked tool-call artifact, say) is re-prompted with a bounded number of retries and, if it persists, fails at the compose stage rather than surfacing later as a missing voice during TTS. The topic grouping is held to its own contract too: a cluster that selects no article at all is invalid, and a response where most of them do that is degenerate and fails the stage loudly, instead of quietly yielding an episode built from a handful of stories.
 
-![Writing the script](docs/images/readme-05-step-3-writing-the-script.svg)
+![Writing the script](docs/images/readme-06-step-3-writing-the-script.svg)
 
 <details><summary>Diagram source</summary>
 
@@ -150,7 +183,7 @@ If you turned on "require review", the pipeline pauses here so you can read, edi
 
 The finished script is sent to a text-to-speech provider of your choice (OpenAI, ElevenLabs, or Inworld). Before sending, the app cleans the script up for TTS: it strips out em-dashes and en-dashes (which TTS models tend to read out loud as "dash"), and it injects pronunciation hints if you've set up a pronunciation dictionary for the podcast. With Inworld it also vets the delivery directions the script writer wrote: a cue may adjust warmth, energy or pace, but one asking for a flat or hard-to-hear read (deadpan, monotone, whispering) is dropped, because the engine obeys it literally and the turn comes out sounding broken. Phoneme spellings are checked the same way: the script writer may only use IPA for terms in the podcast's pronunciation dictionary, and one it invents for any other word is stripped before synthesis, because the engine reads an unintended transcription out as a mispronounced word. Long scripts are split into chunks at the most natural boundary available (a paragraph break first, then a line break, then a sentence end, then a word gap) so the TTS model doesn't choke and the splices land where a speaker would already pause, then the resulting audio chunks are stitched back together into a single MP3. A short silence is prepended so players don't clip the first word, encoded to match the sample rate, channel count, and bitrate of the speech chunks (providers differ: Inworld returns 48kHz audio, ElevenLabs 44.1kHz). Stitching is a stream copy, so a file whose format changed partway through would be rejected by some podcast platforms. Inworld follows the provider's own generating-speech guidance: every chunk is sent along with the text of the chunks before it, so intonation carries across a splice instead of resetting; free-form delivery directions the script writer emits (`[warm and conversational with an easy pace]`) are re-emitted at the head of each following chunk so a direction isn't lost when a turn is split, and are stripped on models that would read them aloud; non-verbal tags are spelled exactly as Inworld documents them; and the podcast's language is sent explicitly rather than left to auto-detection. It defaults to the `inworld-tts-2` model, exposes Inworld's `STABLE` / `BALANCED` / `CREATIVE` delivery modes per podcast, and offers an **Enhanced Audio Quality** setting, which applies denoising to reduce background noise and artifacts. ElevenLabs and Inworld support multiple voices for dialogue and interview styles; the speaker tags in those scripts are parsed tolerantly, so an occasional malformed tag from the script writer never silently drops a spoken turn. Transient hiccups during generation (a rate limit, a dropped connection, a timeout) are retried automatically per chunk with exponential backoff, so a single flaky request doesn't fail the whole episode.
 
-![Recording the audio](docs/images/readme-06-step-4-recording-the-audio.svg)
+![Recording the audio](docs/images/readme-07-step-4-recording-the-audio.svg)
 
 <details><summary>Diagram source</summary>
 
@@ -170,7 +203,7 @@ graph LR
 
 The MP3, recap, and show notes become an episode in your podcast's RSS feed. The feed is available two ways: a live HTTP endpoint, and a static `feed.xml` file written to disk so you can host the whole podcast on a static file server, S3, or a CDN. From the dashboard you can also publish individual episodes to FTP or SoundCloud. If anything in steps 2-4 fails partway through (a flaky API, a hit cost limit, a TTS timeout), the app remembers which stage failed and keeps all the work it had already done. Every episode run executes as one checkpointed graph of steps (select, dedup, research, compose, then deliver, sandbox or rewrite-for-review) and saves a checkpoint after each step completes. A single "Retry" click resumes from the last completed step, so the LLM calls you already paid for aren't repeated; if the app was killed during TTS, for example, the retry skips dedup, research and compose. A step that was still running when the app stopped runs again in full, so a crash during research repeats the research searches but not the dedup before it. Retrying, regenerating and re-running a whole day are three different things: see [Episode windows and re-running a past day](#episode-windows-and-re-running-a-past-day).
 
-![Publishing the episode](docs/images/readme-07-step-5-publishing-and-recovering-from-failures.svg)
+![Publishing the episode](docs/images/readme-08-step-5-publishing-and-recovering-from-failures.svg)
 
 <details><summary>Diagram source</summary>
 
@@ -180,37 +213,6 @@ graph LR
     PUB --> RSS["RSS feed, live<br/>and as static feed.xml"]:::external
     PUB --> FTP["FTP, your own server"]:::external
     PUB --> SC["SoundCloud, one<br/>playlist per podcast"]:::external
-```
-
-</details>
-
-The graph below is the route a run takes. A diamond is the run spec deciding where to start, every box is a step, and a checkpoint is saved when a step completes, so a retry continues at the step after the last checkpoint.
-
-![The checkpointed episode graph](docs/images/readme-08-step-5-publishing-and-recovering-from-failures.svg)
-
-<details><summary>Diagram source</summary>
-
-```mermaid
-graph TD
-    RUN["Episode run<br/>(one checkpointed graph)"]:::platform --> ROUTE
-    ROUTE{"Run spec:<br/>where to start?"}:::decision
-    ROUTE -->|"scheduled, manual,<br/>re-run of a day"| SELW["select-window<br/>score the window"]:::service
-    ROUTE -->|focus episode| SELF["select-focus"]:::service
-    ROUTE -->|"retry after<br/>dedup was saved"| LINK["load-linked"]:::service
-    ROUTE -->|"regenerate, experiment,<br/>feedback rewrite"| SET["load-article-set"]:::service
-    ROUTE -->|"script exists,<br/>only audio failed"| FIN["finalize-existing"]:::service
-    SELW --> DEDUP["dedup<br/>Jev gate and clustering"]:::service
-    SELW -->|nothing eligible| NONE["nothing-to-compose<br/>drop the episode"]:::muted
-    DEDUP -->|all duplicates| NONE
-    DEDUP --> RES["research<br/>web-search agent"]:::service
-    SELF --> RES
-    LINK --> RES
-    SET --> RES
-    RES --> COMP["compose<br/>script agent"]:::service
-    COMP -->|normal run| DEL["deliver<br/>audio and publishing"]:::outcome
-    COMP -->|experiment| SAND["sandbox<br/>never published"]:::outcome
-    COMP -->|review feedback| REV["rewrite-for-review"]:::outcome
-    CP[("Checkpoint store<br/>after every step")]:::datastore -.->|retry resumes here| ROUTE
 ```
 
 </details>
