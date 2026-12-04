@@ -10,6 +10,8 @@ import com.aisummarypodcast.research.ResearchRequest
 import com.aisummarypodcast.research.ResearchService
 import com.aisummarypodcast.research.WebResearchResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
 import org.springframework.ai.agent.graph.GraphWalker
@@ -39,7 +41,8 @@ class AgentWebResearch(
 
     /** Runs interruptibly, so a cancelled episode run stops the loop at its next blocking call. */
     suspend fun gather(request: ResearchRequest): WebResearchResult {
-        val tool = WebSearchTool(researchService, request.podcast.userId, request.queryCap)
+        val job = currentCoroutineContext()[Job]
+        val tool = WebSearchTool(researchService, request.podcast.userId, request.queryCap) { job?.isActive == false }
         try {
             runInterruptible(Dispatchers.IO) { buildAgent(request, tool).result(buildPrompt(request)) }
         } catch (e: CancellationException) {

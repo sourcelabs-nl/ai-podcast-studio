@@ -14,6 +14,7 @@ import com.aisummarypodcast.research.TavilyResponse
 import com.aisummarypodcast.research.TavilyResult
 import com.aisummarypodcast.store.Podcast
 import io.mockk.every
+import org.junit.jupiter.api.assertThrows
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -138,5 +139,19 @@ class AgentWebResearchTest {
         val answer = WebSearchTool(researchService, "u1", queryCap = 3).search("o5")
 
         assertEquals("The search failed. Try another query or answer with what you have.", answer)
+    }
+
+    @Test
+    fun `a search after the caller was cancelled searches nothing and re-arms the interrupt`() {
+        // An HTTP client can clear the thread's interrupt flag, so the tool checks the caller itself.
+        val tool = WebSearchTool(researchService, "u1", queryCap = 3) { true }
+
+        try {
+            assertThrows<kotlinx.coroutines.CancellationException> { tool.search("o5") }
+            assertTrue(Thread.currentThread().isInterrupted, "the next blocking call of the loop is interrupted")
+        } finally {
+            Thread.interrupted()
+        }
+        verify(exactly = 0) { researchService.search(any(), any(), any()) }
     }
 }
