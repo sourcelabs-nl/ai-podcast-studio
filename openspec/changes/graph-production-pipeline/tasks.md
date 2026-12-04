@@ -1,9 +1,9 @@
 ## 1. Graph as the pipeline
 
-- [ ] 1.1 Add `PipelineGraphFactory` with the routed graph for every `RunSpec` route (design 2), with the progress events in the nodes (design 7).
-- [ ] 1.2 Run every episode run in `PipelineRunner` through the graph with `CheckpointFeature`, run id = episode id; preview without a checkpoint (design 6).
-- [ ] 1.3 Retry: resume the checkpoint when present, otherwise start at the `ResumePoint` step (design 3). Remove the checkpoint when a run completes or its episode is deleted.
-- [ ] 1.4 Move the `PipelineRunner` tests to the graph routes; add a test per route, a crash-resume test and a checkpoint read-back test for every node output type.
+- [x] 1.1 Add `PipelineGraphFactory` with the routed graph for every `RunSpec` route (design 2), with the progress events in the nodes (design 7).
+- [x] 1.2 Run every episode run in `PipelineRunner` through the graph with `CheckpointFeature`, run id = episode id; preview without a checkpoint (design 6).
+- [x] 1.3 Retry: resume the checkpoint when present, otherwise start at the `ResumePoint` step (design 3). Remove the checkpoint when a run completes or its episode is deleted.
+- [x] 1.4 Move the `PipelineRunner` tests to the graph routes; add a test per route, a crash-resume test and a checkpoint read-back test for every node output type.
 
 ## 2. Agent steps as the only implementation
 

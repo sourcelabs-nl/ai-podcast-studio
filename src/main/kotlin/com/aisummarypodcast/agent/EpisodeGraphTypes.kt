@@ -1,7 +1,5 @@
 package com.aisummarypodcast.agent
 
-import com.aisummarypodcast.llm.ComposeContext
-import com.aisummarypodcast.llm.FilteredArticle
 import com.aisummarypodcast.llm.RunConfig
 import com.aisummarypodcast.podcast.EpisodeWindow
 import com.aisummarypodcast.research.PreComposeResearch
@@ -39,9 +37,6 @@ data class DedupedEpisode(val episodeId: Long, val hasArticles: Boolean)
 
 /** What research found for the episode; kept in the checkpoint, so a resumed compose does not research again. */
 data class ResearchedEpisode(val episodeId: Long, val research: PreComposeResearch)
-
-/** The articles and context research and compose of one full run share. */
-data class ComposeInput(val articles: List<FilteredArticle>, val context: ComposeContext)
 
 /** The compose result is saved on the episode; only the topic order travels on to finalize. */
 data class ComposedEpisode(val episodeId: Long, val topicOrder: List<String>)

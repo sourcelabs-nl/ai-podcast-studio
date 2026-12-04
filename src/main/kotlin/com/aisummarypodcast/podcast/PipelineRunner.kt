@@ -1,28 +1,34 @@
 package com.aisummarypodcast.podcast
 
+import com.aisummarypodcast.agent.PipelineGraphContext
+import com.aisummarypodcast.agent.PipelineGraphFactory
+import com.aisummarypodcast.agent.PipelineRunInput
+import com.aisummarypodcast.agent.PipelineRunStatus
+import com.aisummarypodcast.agent.ProgressCallback
+import com.aisummarypodcast.agent.causedByInterrupt
 import com.aisummarypodcast.config.AppProperties
-import com.aisummarypodcast.llm.ComposeContext
-import com.aisummarypodcast.llm.FilteredArticle
-import com.aisummarypodcast.llm.LlmPipeline
 import com.aisummarypodcast.llm.RunConfig
 import com.aisummarypodcast.store.Episode
-import com.aisummarypodcast.store.Podcast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
+import org.springframework.ai.agent.RunException
+import org.springframework.ai.agent.checkpoint.CheckpointStore
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import tools.jackson.databind.json.JsonMapper
 
-private typealias ProgressCallback = (stage: String, detail: Map<String, Any>) -> Unit
-
 /**
- * The only way the pipeline is run. A route describes its run as a [RunSpec]; the runner sequences
- * the stages [LlmPipeline] implements for that spec's input and resume point, then applies the
- * outcome, which is also where the shared epilogue (judge, recap, show notes, sources) runs.
+ * The only way the pipeline is run. A route describes its run as a [RunSpec]; the runner runs it as
+ * the graph [PipelineGraphFactory] builds for that spec, whose steps call the stages of
+ * [com.aisummarypodcast.llm.LlmPipeline] and apply the outcome.
  *
  * The run's [RunConfig] is resolved once, from the app defaults, the podcast and the spec's
  * overrides, and passed to every stage. A run that writes to an episode records its purpose and
- * that configuration on the episode before the first stage.
+ * that configuration on the episode before the first stage, and is checkpointed under the episode
+ * id. A retry resumes that checkpoint after its last completed step; without one it starts at the
+ * step its [ResumePoint] names. Any other run starts fresh.
  *
  * A run that writes to an episode never throws, except for cancellation: a failure is handled per
  * purpose and returned as [RunResult.Failed]. A [RunOutcome.Transient] run lets its failure
@@ -30,10 +36,10 @@ private typealias ProgressCallback = (stage: String, detail: Map<String, Any>) -
  */
 @Service
 class PipelineRunner(
-    private val llmPipeline: LlmPipeline,
+    private val graphFactory: PipelineGraphFactory,
     private val episodeService: EpisodeService,
-    private val episodeWindowResolver: EpisodeWindowResolver,
     private val eventPublisher: ApplicationEventPublisher,
+    private val checkpointStore: CheckpointStore,
     private val appProperties: AppProperties,
     private val jsonMapper: JsonMapper
 ) {
@@ -46,209 +52,52 @@ class PipelineRunner(
         if (outcome is RunOutcome.Transient) return preview(spec, config, outcome)
 
         val episode = spec.episode!!
+        val runId = PipelineGraphFactory.runIdentificationOf(episode.id!!)
         return try {
-            episodeService.recordRun(episode.id!!, spec.purpose.episodePurpose()!!, jsonMapper.writeValueAsString(config))
-            execute(spec, config, episode)
+            episodeService.recordRun(episode.id, spec.purpose.episodePurpose()!!, jsonMapper.writeValueAsString(config))
+            // Only a retry continues an earlier run; a checkpoint any other run finds is stale.
+            if (spec.purpose != RunPurpose.RETRY) checkpointStore.delete(runId)
+            val context = PipelineGraphContext(spec, config, progressReporter(spec, episode.id))
+            val output = runGraph(episode.id) { graphFactory.build(context).result(PipelineRunInput(episode.id), runId).output() }
+            when (output.status) {
+                PipelineRunStatus.NOTHING_TO_COMPOSE -> RunResult.NothingToCompose
+                PipelineRunStatus.COMPLETED -> RunResult.Completed(
+                    context.finished ?: throw IllegalStateException("Run for episode ${episode.id} completed without an episode")
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!isResumableByRetry(spec)) checkpointStore.delete(runId)
             fail(spec, episode, e)
         }
     }
 
     private suspend fun preview(spec: RunSpec, config: RunConfig, outcome: RunOutcome.Transient): RunResult {
-        val input = spec.input as? RunInput.Window
-            ?: throw IllegalArgumentException("A transient run selects from a window, not ${spec.input}")
-        return RunResult.Previewed(llmPipeline.preview(spec.podcast, config, input.window, outcome.onProgress))
-    }
-
-    private suspend fun execute(spec: RunSpec, config: RunConfig, episode: Episode): RunResult {
-        val onProgress = progressReporter(spec, episode.id!!)
-        if (spec.resumePoint == ResumePoint.POST_COMPOSE) {
-            val topicLabels = episodeService.findLinkedArticlesAndTopics(episode.id).topicLabels
-            return RunResult.Completed(episodeService.finalizeEpisode(episode, spec.podcast, topicLabels))
-        }
-        return when (val input = spec.input) {
-            is RunInput.Focus -> composeFocus(spec, config, episode, input, onProgress)
-            is RunInput.ArticleSet -> recomposeArticleSet(spec, config, episode, input, onProgress)
-            is RunInput.Window ->
-                if (spec.resumePoint == ResumePoint.FULL_PIPELINE) selectAndCompose(spec, config, episode, input.window, onProgress)
-                else composeLinked(spec, config, episode, input.window, onProgress)
-        }
+        val context = PipelineGraphContext(spec, config, outcome.onProgress)
+        val output = runGraph(null) { graphFactory.buildPreview(context).result(PipelineRunInput(0)).output() }
+        return RunResult.Previewed(output.preview)
     }
 
     /**
-     * The regular path: aggregate, score, dedup and compose from [window]. A retry passes no recent
-     * focus episodes to the prompt and reports only the stages [LlmPipeline] reports, and an empty
-     * selection fails it, where any other run deletes its placeholder episode instead.
+     * Runs a graph on an I/O thread, interruptibly, so cancelling the run interrupts the blocked
+     * step. A step's failure arrives wrapped in [RunException] and is unwrapped to the stage's own
+     * exception; a cancelled step is rethrown as cancellation, and its checkpoint stays.
      */
-    private suspend fun selectAndCompose(
-        spec: RunSpec,
-        config: RunConfig,
-        episode: Episode,
-        window: EpisodeWindow,
-        onProgress: ProgressCallback
-    ): RunResult {
-        val podcast = spec.podcast
-        val isRetry = spec.purpose == RunPurpose.RETRY
-        val eligible = llmPipeline.aggregateScoreAndFilter(podcast, config, window, episode.id, onProgress = onProgress)
-            ?: return nothingSelected(spec, episode, "No eligible articles for retry in window $window")
-        val dedupResult = llmPipeline.dedup(eligible, podcast, config, episode.id, onProgress = onProgress)
-            ?: return nothingSelected(spec, episode, "All articles filtered as duplicates during retry")
-
-        episodeService.saveDedupResults(episode, dedupResult)
-        if (!isRetry) stageEvent(podcast, episode, "dedup_saved", mapOf("articleCount" to dedupResult.filteredArticles.size))
-
-        val composeResult = llmPipeline.compose(
-            dedupResult.filteredArticles, podcast,
-            ComposeContext(
-                followUpAnnotations = dedupResult.followUpAnnotations,
-                topicLabels = dedupResult.topicLabels,
-                episodeDate = episodeWindowResolver.episodeDateOf(podcast, window),
-                episodeId = episode.id,
-                recentFocusEpisodes = if (isRetry) emptyList() else episodeService.findRecentFocusEpisodes(podcast.id),
-                runConfig = config
-            ),
-            onProgress
-        )
-        episodeService.saveComposeResult(episode, composeResult)
-        if (!isRetry) {
-            stageEvent(podcast, episode, "script_saved")
-            stageEvent(podcast, episode, "marking_processed", mapOf("articleCount" to dedupResult.filteredArticles.size))
-            stageEvent(podcast, episode, "generating_recap")
+    private suspend fun <T> runGraph(episodeId: Long?, call: () -> T): T =
+        try {
+            runInterruptible(Dispatchers.IO) { call() }
+        } catch (e: RunException) {
+            if (e.causedByInterrupt()) throw CancellationException("Run for episode $episodeId cancelled").apply { initCause(e) }
+            throw (e.cause as? Exception) ?: e
         }
-        return RunResult.Completed(
-            episodeService.finalizeEpisode(episode, podcast, composeResult.topicOrder, deliverOutcome(spec).updateLastGenerated)
-        )
-    }
-
-    /** The Deliver outcome of a run that reaches finalize; only a Deliver run does. */
-    private fun deliverOutcome(spec: RunSpec): RunOutcome.Deliver =
-        spec.outcome as? RunOutcome.Deliver
-            ?: throw IllegalArgumentException("A finalized run is delivered, not ${spec.outcome}")
-
-    private fun nothingSelected(spec: RunSpec, episode: Episode, retryFailure: String): RunResult {
-        if (spec.purpose == RunPurpose.RETRY) throw IllegalStateException(retryFailure)
-        episodeService.deleteGeneratingEpisode(episode.id!!)
-        return RunResult.NothingToCompose
-    }
-
-    /** A retry resuming at compose: the episode's own linked articles, composed with their dedup topics. */
-    private suspend fun composeLinked(
-        spec: RunSpec,
-        config: RunConfig,
-        episode: Episode,
-        window: EpisodeWindow,
-        onProgress: ProgressCallback
-    ): RunResult {
-        val podcast = spec.podcast
-        val (articles, topicLabels, articleTopics) = episodeService.findLinkedArticlesAndTopics(episode.id!!)
-        val composeResult = llmPipeline.compose(
-            articles.map { FilteredArticle(it, topic = articleTopics[it.id]) }, podcast,
-            ComposeContext(
-                topicLabels = topicLabels,
-                episodeDate = episodeWindowResolver.episodeDateOf(podcast, window),
-                episodeId = episode.id,
-                runConfig = config
-            ),
-            onProgress
-        )
-        episodeService.saveComposeResult(episode, composeResult)
-        return RunResult.Completed(
-            episodeService.finalizeEpisode(episode, podcast, composeResult.topicOrder, deliverOutcome(spec).updateLastGenerated)
-        )
-    }
 
     /**
-     * A focus run: select against the focus from the window, or rescore the episode's linked set
-     * against it when resuming at compose (the focus summaries were never persisted, and the LLM
-     * cache replays what the first run paid for), then compose with the focus.
+     * A retry rebuilds a window or focus run with the Deliver outcome, so only such a run's
+     * checkpoint can be resumed. Any other failed run starts fresh when it is retried.
      */
-    private suspend fun composeFocus(
-        spec: RunSpec,
-        config: RunConfig,
-        episode: Episode,
-        input: RunInput.Focus,
-        onProgress: ProgressCallback
-    ): RunResult {
-        val podcast = spec.podcast
-        val episodeId = episode.id!!
-        val selection = if (spec.resumePoint == ResumePoint.FULL_PIPELINE) {
-            llmPipeline.selectForFocus(podcast, config, input.window, input.text, episodeId, onProgress)
-                .also { episodeService.saveFocusSelection(episode, it) }
-        } else {
-            llmPipeline.scoreForFocus(
-                podcast, config, episodeService.findLinkedArticlesAndTopics(episodeId).articles, input.text, episodeId, onProgress
-            )
-        }
-        val outcome = spec.outcome
-        val composeResult = llmPipeline.compose(
-            selection.articles, podcast,
-            ComposeContext(
-                episodeDate = episodeWindowResolver.episodeDateOf(podcast, input.window),
-                episodeId = episodeId,
-                focus = input.text,
-                extraInstruction = (outcome as? RunOutcome.Review)?.feedback,
-                runConfig = config
-            ),
-            onProgress
-        )
-        if (outcome !is RunOutcome.Review) {
-            episodeService.saveComposeResult(episode, composeResult)
-            return RunResult.Completed(
-                episodeService.finalizeEpisode(episode, podcast, composeResult.topicOrder, deliverOutcome(spec).updateLastGenerated)
-            )
-        }
-
-        val updated = episodeService.saveFeedbackRecompose(episode, composeResult, outcome.feedback)
-        val finalEpisode = episodeService.runEpilogueForRewrite(updated, podcast)
-        eventPublisher.publishEvent(
-            PodcastEvent(this, podcast.id, "episode", episodeId, "episode.created", mapOf("episodeNumber" to episodeId))
-        )
-        log.info("[Pipeline] Recomposed focus episode {} with feedback for podcast '{}' ({})", episodeId, podcast.name, podcast.id)
-        return RunResult.Completed(finalEpisode)
-    }
-
-    /**
-     * A regeneration or an experiment: the source episode's articles recomposed with their stored
-     * topics and follow-up annotations (no dedup runs, so these are the only continuity signal),
-     * delivered as a new episode, or kept in the sandbox.
-     */
-    private suspend fun recomposeArticleSet(
-        spec: RunSpec,
-        config: RunConfig,
-        episode: Episode,
-        input: RunInput.ArticleSet,
-        onProgress: ProgressCallback
-    ): RunResult {
-        val podcast = spec.podcast
-        val (articles, topicLabels, articleTopics, followUpAnnotations) = input.linked
-        val context = ComposeContext(
-            followUpAnnotations = followUpAnnotations,
-            topicLabels = topicLabels,
-            articleTopics = articleTopics,
-            episodeDate = episodeWindowResolver.episodeDateOf(podcast, input.window),
-            episodeId = episode.id,
-            runConfig = config
-        )
-        val result = llmPipeline.recompose(articles, podcast, context, onProgress).copy(articleTopics = articleTopics)
-        val outcome = spec.outcome
-        if (outcome is RunOutcome.Sandbox) {
-            return RunResult.Completed(episodeService.finalizeSandboxEpisode(podcast, result, episode))
-        }
-        if (outcome !is RunOutcome.Deliver) {
-            throw IllegalArgumentException("A recomposed article set is delivered or sandboxed, not $outcome")
-        }
-        return RunResult.Completed(
-            episodeService.createEpisodeFromPipelineResult(
-                podcast,
-                result,
-                generatingEpisode = episode,
-                overrideGeneratedAt = outcome.generatedAt,
-                updateLastGenerated = outcome.updateLastGenerated
-            )
-        )
-    }
+    private fun isResumableByRetry(spec: RunSpec): Boolean =
+        spec.outcome is RunOutcome.Deliver && spec.input !is RunInput.ArticleSet
 
     /**
      * Emits every stage as an SSE event. Every run but a regeneration also persists the stage on
@@ -266,12 +115,6 @@ class PipelineRunner(
                 PodcastEvent(this, spec.podcast.id, "episode", episodeId, "episode.stage", detail + ("stage" to stage))
             )
         }
-    }
-
-    private fun stageEvent(podcast: Podcast, episode: Episode, stage: String, detail: Map<String, Any> = emptyMap()) {
-        eventPublisher.publishEvent(
-            PodcastEvent(this, podcast.id, "episode", episode.id!!, "episode.stage", mapOf("stage" to stage) + detail)
-        )
     }
 
     /**

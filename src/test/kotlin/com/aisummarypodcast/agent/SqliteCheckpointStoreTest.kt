@@ -1,6 +1,9 @@
 package com.aisummarypodcast.agent
 
+import com.aisummarypodcast.llm.EvaluationRunProvenance
+import com.aisummarypodcast.llm.LlmCostSource
 import com.aisummarypodcast.llm.PastEpisodeMatch
+import com.aisummarypodcast.llm.PipelineResult
 import com.aisummarypodcast.research.BackgroundSource
 import com.aisummarypodcast.research.PreComposeResearch
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -39,11 +42,11 @@ class SqliteCheckpointStoreTest {
 
     private fun buildAgent(): GraphAgent<Long, String> = graphAgent {
         enable(CheckpointFeature(store))
-        val select = node<Long, SelectedArticles>("select") { episodeId ->
+        val select = node<Long, WindowSelection>("select") { episodeId ->
             selectCalls++
-            SelectedArticles(episodeId, listOf(11L, 12L))
+            WindowSelection(episodeId, listOf(11L, 12L))
         }
-        val compose = node<SelectedArticles, String>("compose") { selected ->
+        val compose = node<WindowSelection, String>("compose") { selected ->
             composeCalls++
             if (composeFailuresLeft-- > 0) throw IllegalStateException("provider down")
             "episode ${selected.episodeId}: ${selected.articleIds.joinToString()}"
@@ -67,29 +70,54 @@ class SqliteCheckpointStoreTest {
         assertEquals(2, composeCalls)
     }
 
-    @Test
-    fun `research kept in a checkpoint reads back whole, past episodes included`() {
+    /**
+     * Writes [value] as a node output into a SQLite checkpoint, fails the next node once, and
+     * returns what the resumed node read back from the checkpoint.
+     */
+    private inline fun <reified T : Any> readBack(value: T): T {
         val run = RunIdentification.random()
+        var failuresLeft = 1
+        val agent = {
+            graphAgent<Long, T> {
+                enable(CheckpointFeature(store))
+                val produce = node<Long, T>("produce") { value }
+                val consume = node<T, T>("consume") {
+                    if (failuresLeft-- > 0) throw IllegalStateException("crash") else it
+                }
+                start then produce then consume then end
+            }
+        }
+        assertThrows<RunException> { agent().result(1L, run) }
+        return agent().result(1L, run).output()
+    }
+
+    @Test
+    fun `every pipeline node output reads back whole from a checkpoint`() {
+        val focused = ArticlesToCompose(
+            7L, ComposeSource.FOCUS, listOf(FocusScore(11L, 8, "summary", "models", "RELEASE", "2026-12-01"))
+        )
         val research = PreComposeResearch(
             sources = listOf(BackgroundSource("query", "Title", "https://example.com", "snippet")),
             history = listOf(PastEpisodeMatch(346, "2026-12-04", "Topic A", "recap", isFocusEpisode = true)),
             researchCalls = 3
         )
-        var failuresLeft = 1
-        val agent = {
-            graphAgent<Long, PreComposeResearch> {
-                enable(CheckpointFeature(store))
-                val researched = node<Long, ResearchedEpisode>("research") { ResearchedEpisode(it, research) }
-                val compose = node<ResearchedEpisode, PreComposeResearch>("compose") {
-                    if (failuresLeft-- > 0) throw IllegalStateException("crash") else it.research
-                }
-                start then researched then compose then end
-            }
-        }
-
-        assertThrows<RunException> { agent().result(8L, run) }
-
-        assertEquals(research, agent().result(8L, run).output())
+        val articleSetResult = PipelineResult(
+            script = "[HOST] Hello", filterModel = "f", composeModel = "c", llmCostCents = 3,
+            llmCostSource = LlmCostSource.API, processedArticleIds = listOf(11L, 12L),
+            articleTopics = mapOf(11L to "Topic A"), followUpAnnotations = mapOf(12L to "follow"),
+            topicOrder = listOf("Topic A"), composeReportedCostCents = 1.25,
+            provenance = EvaluationRunProvenance("hash", "variety", "c", 0.7, cacheBypassed = true, cacheHit = false, toolsFired = mapOf("webSearches" to 2))
+        )
+        // One call per type: a node's declared output type is what the checkpoint reads back into.
+        PipelineRunInput(7L).let { assertEquals(it, readBack(it)) }
+        WindowSelection(7L, listOf(12L, 11L)).let { assertEquals(it, readBack(it)) }
+        NothingSelected(7L, "No eligible articles").let { assertEquals(it, readBack(it)) }
+        DedupOutcome(7L, hasArticles = true).let { assertEquals(it, readBack(it)) }
+        assertEquals(focused, readBack(focused))
+        ResearchedArticles(focused, research).let { assertEquals(it, readBack(it)) }
+        ComposedScript(7L, ComposeSource.DEDUPED, listOf("Topic A")).let { assertEquals(it, readBack(it)) }
+        ComposedScript(7L, ComposeSource.ARTICLE_SET, listOf("Topic A"), articleSetResult).let { assertEquals(it, readBack(it)) }
+        PipelineRunOutput(7L, PipelineRunStatus.COMPLETED).let { assertEquals(it, readBack(it)) }
     }
 
     @Test
@@ -107,11 +135,11 @@ class SqliteCheckpointStoreTest {
         val run = RunIdentification.random()
         fun reviewAgent(): GraphAgent<Long, String> = graphAgent {
             enable(CheckpointFeature(store))
-            val select = node<Long, SelectedArticles>("select") { episodeId ->
+            val select = node<Long, WindowSelection>("select") { episodeId ->
                 selectCalls++
-                SelectedArticles(episodeId, listOf(11L))
+                WindowSelection(episodeId, listOf(11L))
             }
-            val review = interrupt<SelectedArticles, ReviewDecision>("review") { ReviewRequest(it.episodeId) }
+            val review = interrupt<WindowSelection, ReviewDecision>("review") { ReviewRequest(it.episodeId) }
             val record = node<ReviewDecision, String>("record") { if (it.approved) "approved" else "discarded" }
             start then select then review then record then end
         }

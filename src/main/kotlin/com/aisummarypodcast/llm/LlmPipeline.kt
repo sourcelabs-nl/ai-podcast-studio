@@ -578,7 +578,7 @@ class LlmPipeline(
         val composeContext = context.copy(
             ttsScriptGuidelines = ttsProvider.scriptGuidelines(podcast.style, podcast.pronunciations ?: emptyMap()),
             nextEpisodeDate = episodeWindowResolver.nextEpisodeDateAfter(podcast, context.episodeDate),
-            research = research(articles, podcast, runConfig, context),
+            research = context.precomputedResearch ?: research(articles, podcast, runConfig, context),
             runConfig = runConfig
         )
 

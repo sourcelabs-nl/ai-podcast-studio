@@ -1,5 +1,7 @@
 package com.aisummarypodcast.podcast
 
+import com.aisummarypodcast.agent.PipelineGraphFactory
+
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.config.BriefingProperties
 import com.aisummarypodcast.config.EncryptionProperties
@@ -74,11 +76,17 @@ class PodcastServiceTest {
 
     private val modelResolver = mockk<com.aisummarypodcast.llm.ModelResolver>(relaxed = true)
 
+    // The in-memory store keeps this test free of a database; SqliteCheckpointStoreTest covers the real one.
+    private val checkpointStore = org.springframework.ai.agent.checkpoint.InMemoryCheckpointStore()
+
     private val podcastService = PodcastService(
         podcastRepository, sourceRepository, articleRepository, postRepository,
         postArticleRepository, episodeArticleRepository, episodeRepository, appProperties, llmPipeline, episodeService,
         eventPublisher, sourceAggregator, episodeWindowResolver, modelResolver,
-        PipelineRunner(llmPipeline, episodeService, episodeWindowResolver, eventPublisher, appProperties, JsonMapper.builder().build())
+        PipelineRunner(
+            PipelineGraphFactory(llmPipeline, episodeService, episodeWindowResolver, articleRepository, eventPublisher, checkpointStore),
+            episodeService, eventPublisher, checkpointStore, appProperties, JsonMapper.builder().build()
+        )
     )
 
     private val podcast = Podcast(
@@ -89,6 +97,7 @@ class PodcastServiceTest {
 
     init {
         every { episodeService.recordRun(any(), any(), any()) } returns Unit
+        coEvery { llmPipeline.researchForCompose(any(), any(), any()) } returns com.aisummarypodcast.research.PreComposeResearch.NONE
         // No served episode with a window unless a test says so, so upcoming falls back to lastGeneratedAt.
         every { episodeRepository.findLatestCoveredWindowEnd("p1", any()) } returns null
     }
@@ -439,7 +448,8 @@ class PodcastServiceTest {
                 listOf(article), podcast,
                 ComposeContext(
                     topicLabels = listOf("Topic"), articleTopics = mapOf(1L to "Topic"), episodeDate = episodeDate,
-                    episodeId = 192L, runConfig = bypassConfig
+                    episodeId = 192L, runConfig = bypassConfig,
+                    precomputedResearch = com.aisummarypodcast.research.PreComposeResearch.NONE
                 ),
                 any()
             )
@@ -472,7 +482,7 @@ class PodcastServiceTest {
         coVerify(timeout = 5000) {
             llmPipeline.recompose(
                 listOf(article), podcast,
-                ComposeContext(followUpAnnotations = annotations, topicLabels = listOf("Topic"), articleTopics = mapOf(1L to "Topic"), episodeDate = episodeDate, episodeId = 192L, runConfig = config),
+                ComposeContext(followUpAnnotations = annotations, topicLabels = listOf("Topic"), articleTopics = mapOf(1L to "Topic"), episodeDate = episodeDate, episodeId = 192L, runConfig = config, precomputedResearch = com.aisummarypodcast.research.PreComposeResearch.NONE),
                 any()
             )
         }
@@ -545,6 +555,8 @@ class PodcastServiceTest {
             firstArg<Episode>().copy(scriptText = "new", reviewFeedback = "shorter", pipelineStage = null)
         }
         coEvery { episodeService.runEpilogueForRewrite(any(), podcast) } answers { firstArg() }
+        every { articleRepository.findAllById(listOf(1L)) } returns listOf(linkedArticle)
+        every { episodeService.findById(30L) } returns focusEpisode.copy(scriptText = "new", reviewFeedback = "shorter")
 
         val returned = podcastService.recomposeFocusEpisodeAsync(focusEpisode, podcast, "shorter")
 
