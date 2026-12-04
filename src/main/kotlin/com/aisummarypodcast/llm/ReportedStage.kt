@@ -13,13 +13,14 @@ import java.time.Duration
 const val DEDUP_GATE_STAGE = "dedup-gate"
 
 /**
- * The stage name the pre-compose research plan records its requests under. It runs on the filter
+ * The stage name the former pre-compose research plan recorded its requests under, kept so past
+ * episodes' costs still read. It runs on the filter
  * model, but it is neither scoring nor recap, and the cost breakdown bills it to research.
  */
 const val RESEARCH_PLAN_STAGE = "research-plan"
 
 /**
- * The stage name the graph sandbox's research agent records its requests under: a tool loop on the
+ * The stage name the research agent records its requests under: a tool loop on the
  * filter model that issues its own searches, so its calls are not comparable with the one-shot plan.
  */
 const val RESEARCH_AGENT_STAGE = "research-agent"

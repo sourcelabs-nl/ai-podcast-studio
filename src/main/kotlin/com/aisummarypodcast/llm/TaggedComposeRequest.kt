@@ -16,3 +16,6 @@ data class TaggedComposeRequest(
     val context: ComposeContext,
     val prompt: String
 )
+
+/** A validated raw script and the usage of every model call it took, rejected attempts included. */
+data class GeneratedScript(val rawScript: String, val usage: TokenUsage)

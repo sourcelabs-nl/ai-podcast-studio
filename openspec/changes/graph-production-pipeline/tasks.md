@@ -7,14 +7,14 @@
 
 ## 2. Agent steps as the only implementation
 
-- [ ] 2.1 Research: `AgentWebResearch` replaces `ResearchPlanner`; remove the `WebResearch` seam.
-- [ ] 2.2 Compose: `AgentScriptGenerator` replaces `RoleTagValidationAdvisor`; remove the `TaggedScriptGenerator` seam.
+- [x] 2.1 Research: `AgentWebResearch` replaces `ResearchPlanner`; remove the `WebResearch` seam.
+- [x] 2.2 Compose: `AgentScriptGenerator` replaces `RoleTagValidationAdvisor`; remove the `TaggedScriptGenerator` seam.
 - [ ] 2.3 Scoring and dedup: `AgentJsonAnswerCaller` replaces `RetryingJsonAnswerCaller`; remove the `JsonAnswerCaller` seam.
-- [ ] 2.4 Remove `EpisodeGraphRunner`, `EpisodeGraphController`, the sandbox graph factory and their tests.
+- [x] 2.4 Remove `EpisodeGraphRunner`, `EpisodeGraphController`, the sandbox graph factory and their tests.
 
 ## 3. Verify
 
-- [ ] 3.1 Full test suite green.
+- [x] 3.1 Full test suite green.
 - [ ] 3.2 Live: a manual run with audio, a crash during compose and a retry, an experiment.
 - [ ] 3.3 UI check through a subagent with Playwright: generate, progress, review, retry, experiments.
 - [ ] 3.4 Update the `spring-ai-agent` skill and the knowledge entry.

@@ -7,7 +7,6 @@ import com.aisummarypodcast.llm.LlmCallAttribution
 import com.aisummarypodcast.llm.MAX_RETRIES
 import com.aisummarypodcast.llm.RoleTagValidator
 import com.aisummarypodcast.llm.TaggedComposeRequest
-import com.aisummarypodcast.llm.TaggedScriptGenerator
 import com.aisummarypodcast.llm.TokenUsage
 import com.aisummarypodcast.llm.TopicOrderExtractor
 import com.aisummarypodcast.llm.buildComposeOptions
@@ -22,24 +21,23 @@ import org.springframework.stereotype.Component
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Compose as a Spring AI Agent graph (graph sandbox only): write, validate the speaker tags, and on
- * a problem loop back to write with the correction, at most [MAX_RETRIES] times. The regular
- * compose does the same inside [com.aisummarypodcast.llm.RoleTagValidationAdvisor].
+ * Compose of a speaker-tagged script as a Spring AI Agent graph: write, validate the speaker tags,
+ * and on a problem loop back to write with the correction, at most [MAX_RETRIES] times. Returns a
+ * script that passed validation, or throws.
  *
  * The agent's conversation keeps every turn, so a correction follows the rejected script it refers
- * to, as the advisor arranges by hand. The first call sends the same prompt and options as the
- * regular compose, so the two share the LLM cache.
+ * to. The first call sends the compose prompt alone, with no system message.
  */
 @Component
 class AgentScriptGenerator(
     private val chatClientFactory: ChatClientFactory,
     private val appProperties: AppProperties,
     private val topicOrderExtractor: TopicOrderExtractor
-) : TaggedScriptGenerator {
+) {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    override suspend fun generate(request: TaggedComposeRequest): GeneratedScript {
+    suspend fun generate(request: TaggedComposeRequest): GeneratedScript {
         val (_, _, _, podcast, model, context, prompt) = request
         val chatModel = chatClientFactory.createChatModel(
             podcast.userId, model,

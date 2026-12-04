@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import org.springframework.ai.agent.InteractionRequiredException
 import org.springframework.ai.agent.RunException
 import org.springframework.ai.agent.RunIdentification
 import org.springframework.ai.agent.checkpoint.CheckpointFeature
@@ -128,31 +127,6 @@ class SqliteCheckpointStoreTest {
 
         assertNull(store.getLatestSnapshot(run))
         assertEquals(0, jdbcClient.sql("SELECT COUNT(*) FROM agent_checkpoint").query(Int::class.java).single())
-    }
-
-    @Test
-    fun `a run paused for review survives in SQLite and resumes with the reviewer's answer`() {
-        val run = RunIdentification.random()
-        fun reviewAgent(): GraphAgent<Long, String> = graphAgent {
-            enable(CheckpointFeature(store))
-            val select = node<Long, WindowSelection>("select") { episodeId ->
-                selectCalls++
-                WindowSelection(episodeId, listOf(11L))
-            }
-            val review = interrupt<WindowSelection, ReviewDecision>("review") { ReviewRequest(it.episodeId) }
-            val record = node<ReviewDecision, String>("record") { if (it.approved) "approved" else "discarded" }
-            start then select then review then record then end
-        }
-
-        val pause = assertThrows<InteractionRequiredException> { reviewAgent().result(7L, run) }
-        assertEquals(ReviewRequest(7L), pause.payload)
-        assertNotNull(store.getLatestSnapshot(run), "the paused run keeps a checkpoint")
-
-        val output = reviewAgent().resumeResult(run, ReviewDecision(approved = true)).output()
-
-        assertEquals("approved", output)
-        assertEquals(1, selectCalls, "nothing before the pause runs again")
-        assertNull(store.getLatestSnapshot(run))
     }
 
     @Test

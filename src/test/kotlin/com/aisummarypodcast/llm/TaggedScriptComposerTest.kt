@@ -1,5 +1,7 @@
 package com.aisummarypodcast.llm
 
+import com.aisummarypodcast.agent.AgentScriptGenerator
+
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.config.BriefingProperties
 import com.aisummarypodcast.config.EncryptionProperties
@@ -39,12 +41,15 @@ class TaggedScriptComposerTest {
     private val model = ResolvedModel(provider = "openrouter", model = "test-model", cost = null, stage = PipelineStage.COMPOSE)
     private val chatModel = mockk<ChatModel>()
     private val chatClientFactory = mockk<ChatClientFactory>()
-    private val composer = TaggedScriptComposer(appProperties, chatClientFactory, PromptVarietyPicker(), TopicOrderExtractor(JsonMapper.builder().build()))
+    private val topicOrderExtractor = TopicOrderExtractor(JsonMapper.builder().build())
+    private val composer = TaggedScriptComposer(
+        appProperties, AgentScriptGenerator(chatClientFactory, appProperties, topicOrderExtractor), PromptVarietyPicker(), topicOrderExtractor
+    )
 
     init {
         every { chatModel.getOptions() } returns mockk(relaxed = true)
         every { chatModel.getDefaultOptions() } returns mockk(relaxed = true)
-        every { chatClientFactory.createForModel(any(), any(), any(), any()) } returns ChatClient.builder(chatModel).build()
+        every { chatClientFactory.createChatModel(any(), any(), any(), any()) } returns chatModel
     }
 
     private fun podcast(style: PodcastStyle) = Podcast(
@@ -105,18 +110,5 @@ class TaggedScriptComposerTest {
         }
 
         assertTrue(error.message.orEmpty().contains("Allowed roles: <host>, <cohost>"), error.message)
-    }
-
-    @Test
-    fun `a plugged-in script generator replaces the advisor-validated call`() = runBlocking {
-        val script = "<interviewer>Hi</interviewer><expert>Hello</expert>"
-        val generator = TaggedScriptGenerator { GeneratedScript(script, TokenUsage(10, 20)) }
-        val base = request("interview", setOf("interviewer", "expert"), PodcastStyle.INTERVIEW)
-
-        val result = composer.compose(base.copy(context = ComposeContext(scriptGenerator = generator)))
-
-        assertEquals(script, result.script)
-        assertEquals(20, result.usage.outputTokens)
-        verify(exactly = 0) { chatClientFactory.createForModel(any(), any(), any(), any()) }
     }
 }

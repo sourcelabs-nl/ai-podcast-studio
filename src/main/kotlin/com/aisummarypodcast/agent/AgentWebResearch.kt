@@ -8,7 +8,6 @@ import com.aisummarypodcast.llm.RESEARCH_AGENT_STAGE
 import com.aisummarypodcast.llm.withRoutingAndReasoning
 import com.aisummarypodcast.research.ResearchRequest
 import com.aisummarypodcast.research.ResearchService
-import com.aisummarypodcast.research.WebResearch
 import com.aisummarypodcast.research.WebResearchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -21,9 +20,10 @@ import org.springframework.stereotype.Component
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Web research as a Spring AI Agent tool loop (graph sandbox only): the filter model searches,
- * reads the results and decides on its next query until it has enough or the budget is spent.
- * The planned research decides every query up front in one call instead.
+ * Web research as a Spring AI Agent tool loop: the filter model searches, reads the results and
+ * decides on its next query until it has enough or the budget is spent. A failed search
+ * contributes nothing; the loop never throws for one, but does throw `CancellationException` when
+ * its caller is cancelled.
  *
  * The model is built without the LLM cache: a replayed tool loop returns only its final answer and
  * issues no searches, so the run would find no sources. A failed run keeps what was found so far.
@@ -33,12 +33,12 @@ class AgentWebResearch(
     private val chatClientFactory: ChatClientFactory,
     private val modelResolver: ModelResolver,
     private val researchService: ResearchService
-) : WebResearch {
+) {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
     /** Runs interruptibly, so a cancelled episode run stops the loop at its next blocking call. */
-    override suspend fun gather(request: ResearchRequest): WebResearchResult {
+    suspend fun gather(request: ResearchRequest): WebResearchResult {
         val tool = WebSearchTool(researchService, request.podcast.userId, request.queryCap)
         try {
             runInterruptible(Dispatchers.IO) { buildAgent(request, tool).result(buildPrompt(request)) }

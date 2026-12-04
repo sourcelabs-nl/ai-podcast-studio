@@ -9,9 +9,33 @@ const val MAX_RETRIES = 2
 data class TagProblem(val summary: String, val correction: String)
 
 /**
- * The speaker-tag checks of a multi-speaker script, shared by [RoleTagValidationAdvisor] (the
- * regular compose call) and the graph sandbox's compose agent. See the advisor for why each check
- * exists and which episode it comes from.
+ * The speaker-tag checks of a multi-speaker script, run by the compose agent
+ * ([com.aisummarypodcast.agent.AgentScriptGenerator]), which feeds a problem back to the model as a
+ * correction and composes again.
+ *
+ * Four ways a script fails validation:
+ *  - a tag outside the allowed roles, such as a leaked tool-call artifact (`<function_results>`).
+ *    Without this check that tag rides all the way to the TTS provider before failing with an
+ *    opaque "no voice configured for role" error, the failure that took down episode 163.
+ *  - no speaker tag at all. Episode 187 came back as a well-written, correctly alternating
+ *    interview with every tag omitted; checking only for *wrong* tags read that as valid (the
+ *    invalid-role set of an untagged script is empty), so a 5-minute compose was spent before
+ *    [com.aisummarypodcast.tts.DialogueScriptParser] found zero turns and TTS threw.
+ *  - tags that are individually valid but wrongly paired, such as `<expert>…</interviewer>`.
+ *    [SPEAKER_TURN_PATTERN] matches lazily and requires the closer to name the opener's role, so a
+ *    mismatched pair does not fail: the match runs on to the next matching closer and swallows
+ *    every turn in between into one. Both earlier checks pass on the result, which is how episode
+ *    222 shipped with the whole back half attributed to the wrong speaker.
+ *  - fewer than two speakers, such as a single tagged turn in which the model talks about the task
+ *    instead of performing it (episode 280).
+ *
+ * Validation runs on the script as [cleanUpComposedScript] will leave it, not on the raw response,
+ * so a fault the repairs in `ComposerUtils` already handle never spends a second compose call. Only
+ * the invalid-role check reads the raw text, since stripping can remove a leaked tag before it is
+ * seen and the leak is worth reporting.
+ *
+ * Only the dialogue and interview styles validate, where speaker tags are mandatory; briefing
+ * scripts are a single voice and legitimately carry none.
  */
 class RoleTagValidator(
     private val allowedRoles: Set<String>,

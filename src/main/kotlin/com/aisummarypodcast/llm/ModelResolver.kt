@@ -11,8 +11,8 @@ import java.time.Duration
  * stage a second time.
  *
  * [telemetryStage] is the stage name the requests are recorded under. It is the stage's own name
- * unless a caller borrows a stage's model for work of its own, as the research plan borrows the
- * filter model and records as [RESEARCH_PLAN_STAGE] so its requests are not read as scoring.
+ * unless a caller borrows a stage's model for work of its own, as the research agent borrows the
+ * filter model and records as [RESEARCH_AGENT_STAGE] so its requests are not read as scoring.
  *
  * [reasoningEffort] and [providerPreferences] are the run's settings for this stage, so a request
  * built from the model carries them without the caller resolving them again (see

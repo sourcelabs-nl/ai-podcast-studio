@@ -132,9 +132,9 @@ class PipelineRunnerTest {
     private fun stageNames() = events.filter { it.event == "episode.stage" }.map { it.data["stage"] }
 
     private fun stubSelection() {
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, null, any()) } returns listOf(article)
-        coEvery { llmPipeline.dedup(listOf(article), podcast, config, 7L, null, any()) } answers {
-            arg<(String, Map<String, Any>) -> Unit>(5)("deduplicating", emptyMap())
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, any()) } returns listOf(article)
+        coEvery { llmPipeline.dedup(listOf(article), podcast, config, 7L, any()) } answers {
+            arg<(String, Map<String, Any>) -> Unit>(4)("deduplicating", emptyMap())
             dedupResult
         }
         every { episodeService.saveDedupResults(episode, dedupResult) } returns Unit
@@ -248,7 +248,7 @@ class PipelineRunnerTest {
 
     @Test
     fun `a generation with nothing eligible deletes its placeholder episode`() = runTest {
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, null, any()) } returns null
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, any()) } returns null
         every { episodeService.deleteGeneratingEpisode(7L) } returns Unit
 
         val result = runner.run(spec(RunPurpose.MANUAL))
@@ -260,7 +260,7 @@ class PipelineRunnerTest {
     @Test
     fun `a failed generation fails its episode and reports the error`() = runTest {
         val failed = episode.copy(status = EpisodeStatus.FAILED)
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, null, any()) } throws IllegalStateException("boom")
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, any()) } throws IllegalStateException("boom")
         every { episodeService.failEpisode(podcast, "boom", episode) } returns failed
 
         val result = runner.run(spec(RunPurpose.SCHEDULED))
@@ -292,7 +292,7 @@ class PipelineRunnerTest {
 
     @Test
     fun `a full retry with nothing eligible fails the episode rather than deleting it`() = runTest {
-        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, null, any()) } returns null
+        coEvery { llmPipeline.aggregateScoreAndFilter(podcast, config, window, 7L, any()) } returns null
         every { episodeService.failEpisode(podcast, any(), episode) } returns episode
 
         val result = runner.run(spec(RunPurpose.RETRY))
@@ -539,8 +539,8 @@ class PipelineRunnerTest {
         val retried = runner.run(spec(RunPurpose.RETRY, resumePoint = ResumePoint.COMPOSE))
 
         assertEquals(RunResult.Completed(episode), retried)
-        coVerify(exactly = 1) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any(), any(), any()) }
-        coVerify(exactly = 1) { llmPipeline.dedup(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { llmPipeline.dedup(any(), any(), any(), any(), any()) }
         coVerify(exactly = 1) { llmPipeline.researchForCompose(any(), any(), any()) }
         coVerify(exactly = 2) { llmPipeline.compose(any(), any(), any(), any()) }
         // The resumed compose keeps the follow-up annotations of the dedup it continues from.
@@ -558,7 +558,7 @@ class PipelineRunnerTest {
 
         runner.run(spec(RunPurpose.MANUAL))
 
-        coVerify(exactly = 2) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 2) { llmPipeline.aggregateScoreAndFilter(any(), any(), any(), any(), any()) }
     }
 
     @Test
