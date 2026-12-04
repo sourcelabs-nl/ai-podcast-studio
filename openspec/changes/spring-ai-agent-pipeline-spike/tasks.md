@@ -37,9 +37,9 @@
 
 ## 6. Research as a model graph
 
-- [x] 6.0 Expose the recording model through `ChatClientFactory.createChatModel`, with the episode attribution fixed per run, and give the agent its default options through `BudgetedModelAccessor`.
+- [x] 6.0 Expose the recording model through `ChatClientFactory.createChatModel`, with the episode attribution fixed per run, and give the agent its default options through `RecordingModelAccessor`.
 - [x] 6.1 Implement the research step as a `modelGraphAgent` with Tavily as a tool in a `ToolCallLoop`, so the model chooses and refines queries.
-- [x] 6.2 Add a call budget for the loop: the tool caps searches, the model accessor caps model calls at the query cap plus 2.
+- [x] 6.2 Add a call budget for the loop: the tool caps searches, the agent's `GraphWalker.MAX_ITERATIONS` limits model calls to the query cap plus 2.
 - [x] 6.3 Test the budget stop, the `llm_call` attribution of every loop call, and cancellation of a run in flight.
 - [ ] 6.4 Live run of the research agent on a window with unprocessed articles; compare sources, searches, cost and duration with the planned research.
 

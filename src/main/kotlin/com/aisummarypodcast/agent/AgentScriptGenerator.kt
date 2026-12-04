@@ -45,10 +45,8 @@ class AgentScriptGenerator(
             podcast.userId, model,
             useCache = !context.bypassLlmCache, attribution = LlmCallAttribution(episodeId = context.episodeId)
         )
-        val accessor = BudgetedModelAccessor(
-            chatModel, buildComposeOptions(model, podcast, appProperties).build(),
-            MAX_RETRIES + 1, "Compose agent"
-        )
+        // The graph's own edges end the loop after MAX_RETRIES corrections.
+        val accessor = RecordingModelAccessor(chatModel, buildComposeOptions(model, podcast, appProperties).build())
         val script = try {
             runInterruptible(Dispatchers.IO) { buildAgent(request, accessor).result(ComposeTurn(prompt, 0)).output() }
         } catch (e: CancellationException) {
@@ -64,7 +62,7 @@ class AgentScriptGenerator(
         return GeneratedScript(script, usage)
     }
 
-    private fun buildAgent(request: TaggedComposeRequest, accessor: BudgetedModelAccessor): ModelGraphAgent<ComposeTurn, String> {
+    private fun buildAgent(request: TaggedComposeRequest, accessor: RecordingModelAccessor): ModelGraphAgent<ComposeTurn, String> {
         val validator = RoleTagValidator(request.roles, topicOrderExtractor)
         return modelGraphAgent(accessor) {
             val write = node<ComposeTurn, ScriptDraft>("write") { turn, ctx ->

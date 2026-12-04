@@ -13,6 +13,7 @@ import com.aisummarypodcast.research.WebResearchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
+import org.springframework.ai.agent.graph.GraphWalker
 import org.springframework.ai.agent.graph.ModelGraphAgent
 import org.springframework.ai.agent.graph.builtins.ToolCallLoop
 import org.springframework.ai.openai.OpenAiChatOptions
@@ -59,11 +60,15 @@ class AgentWebResearch(
         val options = OpenAiChatOptions.builder().model(model.model).temperature(0.3).withRoutingAndReasoning(model).build()
         // One model call per search plus the final answer, and one more for a model that overruns.
         val maxCalls = request.queryCap + 2
-        return ModelGraphAgent.builder(ToolCallLoop.create(), BudgetedModelAccessor(chatModel, options, maxCalls, "Research agent"))
+        return ModelGraphAgent.builder(ToolCallLoop.create(), RecordingModelAccessor(chatModel, options))
             .tools(tool)
+            .attribute(GraphWalker.MAX_ITERATIONS) { toolLoopNodes(maxCalls) }
             .instructions(INSTRUCTIONS.format(request.queryCap))
             .build()
     }
+
+    /** ToolCallLoop runs one node for the first model call and two (execute tool, send result) per further call. */
+    private fun toolLoopNodes(modelCalls: Int) = 2 * modelCalls - 1
 
     internal fun buildPrompt(request: ResearchRequest): String =
         "Podcast topic: ${request.podcast.topic}\nSubjects of today's episode:\n" +

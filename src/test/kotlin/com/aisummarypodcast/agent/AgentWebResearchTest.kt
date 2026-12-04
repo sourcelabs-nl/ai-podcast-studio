@@ -89,7 +89,7 @@ class AgentWebResearchTest {
     }
 
     @Test
-    fun `a model that keeps searching past the budget is stopped by the call cap`() {
+    fun `a model that keeps searching past the budget is stopped by the agent's iteration limit`() {
         val queryCap = 2
         every { chatModel.call(any<Prompt>()) } returns toolCall("again")
         every { researchService.search(any(), any(), any()) } returns TavilyResponse()
