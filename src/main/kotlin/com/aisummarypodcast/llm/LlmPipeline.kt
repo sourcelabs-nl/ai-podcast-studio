@@ -95,7 +95,7 @@ data class DedupStageResult(
 )
 
 /** An article that stood as a candidate for an episode, and what became of it. */
-data class EpisodeCandidate(val articleId: Long, val outcome: CandidateOutcome)
+data class EpisodeCandidate(val articleId: Long, val outcome: CandidateOutcome, val topic: String? = null)
 
 data class ComposeStageResult(
     val script: String,
@@ -402,7 +402,7 @@ class LlmPipeline(
         // survivors alone attributes the rest to nothing. Where the provider reported a cost per
         // article those values are summed; the rest are estimated from the SUM of their tokens
         // (per-article integer cents lose sub-cent precision).
-        val candidates = candidateOutcomes(eligible, dedupResult.dropped, composeArticles)
+        val candidates = candidateOutcomes(eligible, dedupResult, composeArticles)
         val scoreInputTokens = eligible.sumOf { it.llmInputTokens ?: 0 }
         val scoreOutputTokens = eligible.sumOf { it.llmOutputTokens ?: 0 }
         val scoreCost = scoreStageCost(eligible, filterModelDef)
@@ -441,16 +441,16 @@ class LlmPipeline(
      */
     private fun candidateOutcomes(
         eligible: List<Article>,
-        dropped: List<DroppedCandidate>,
+        dedupResult: DedupFilterResult,
         composeArticles: List<FilteredArticle>
     ): List<EpisodeCandidate> {
-        val droppedByDedup = dropped.associate { it.articleId to it.outcome }
+        val droppedByDedup = dedupResult.dropped.associate { it.articleId to it.outcome }
         val usedIds = composeArticles.mapNotNull { it.article.id }.toSet()
         return eligible.mapNotNull { article ->
             val id = article.id ?: return@mapNotNull null
             val outcome = droppedByDedup[id]
                 ?: if (id in usedIds) CandidateOutcome.USED else CandidateOutcome.CUT_BY_COMPOSE_CAP
-            EpisodeCandidate(id, outcome)
+            EpisodeCandidate(id, outcome, dedupResult.candidateTopics[id])
         }
     }
 

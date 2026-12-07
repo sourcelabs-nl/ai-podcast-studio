@@ -36,5 +36,7 @@ data class EpisodeCandidateArticle(
     @Id val id: Long? = null,
     val episodeId: Long,
     val articleId: Long,
-    val outcome: CandidateOutcome
+    val outcome: CandidateOutcome,
+    /** The dedup cluster it was placed in; null when the gate excluded it before clustering. */
+    val topic: String? = null
 )

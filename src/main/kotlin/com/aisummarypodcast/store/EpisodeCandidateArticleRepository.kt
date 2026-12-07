@@ -20,6 +20,6 @@ interface EpisodeCandidateArticleRepository : CrudRepository<EpisodeCandidateArt
      * twice for one episode is the same fact stated twice, not a reason to fail the episode.
      */
     @Modifying
-    @Query("INSERT OR IGNORE INTO episode_candidate_articles (episode_id, article_id, outcome) VALUES (:episodeId, :articleId, :outcome)")
-    fun insertIgnore(episodeId: Long, articleId: Long, outcome: String)
+    @Query("INSERT OR IGNORE INTO episode_candidate_articles (episode_id, article_id, outcome, topic) VALUES (:episodeId, :articleId, :outcome, :topic)")
+    fun insertIgnore(episodeId: Long, articleId: Long, outcome: String, topic: String?)
 }

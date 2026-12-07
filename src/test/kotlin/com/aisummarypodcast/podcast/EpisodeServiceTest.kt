@@ -913,10 +913,10 @@ class EpisodeServiceTest {
         )
 
         verify(exactly = 1) {
-            episodeCandidateArticleRepository.insertIgnore(5L, 10L, CandidateOutcome.USED.name)
+            episodeCandidateArticleRepository.insertIgnore(5L, 10L, CandidateOutcome.USED.name, null)
         }
         verify(exactly = 1) {
-            episodeCandidateArticleRepository.insertIgnore(5L, 11L, CandidateOutcome.DROPPED_AS_DUPLICATE.name)
+            episodeCandidateArticleRepository.insertIgnore(5L, 11L, CandidateOutcome.DROPPED_AS_DUPLICATE.name, null)
         }
         // Only the kept article becomes episode content; the dropped candidate reaches no reader
         // of the article links.

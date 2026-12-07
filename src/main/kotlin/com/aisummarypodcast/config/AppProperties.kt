@@ -189,6 +189,8 @@ data class DedupGateProperties(
     val url: String = "https://openrouter.ai/api/alpha/decisions",
     val model: String = "typesafe/jev-1.13",
     val threshold: Double = 0.8,
+    /** A covered candidate whose new-development answer reaches this passes as a follow-up. */
+    val newDevelopmentThreshold: Double = 0.5,
     val summaryMaxChars: Int = 300,
     val maxRequestChars: Int = 150_000,
     val timeout: Duration = Duration.ofSeconds(30)

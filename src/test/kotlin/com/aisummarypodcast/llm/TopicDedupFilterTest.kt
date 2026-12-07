@@ -102,6 +102,53 @@ class TopicDedupFilterTest {
         assertTrue(prompt.contains("NEW"))
         assertTrue(prompt.contains("selectedArticleIds"))
         assertTrue(prompt.contains("max 3 per cluster"))
+        assertTrue(prompt.contains("\"articleIds\": the IDs of ALL candidate articles"))
+    }
+
+    @Test
+    fun `candidateTopics labels unselected cluster members, not only the selection`() {
+        val candidates = (1L..5L).map { article(it, "Qwen 4 post $it") }
+        val clusters = listOf(
+            DedupCluster(topic = "Qwen 4", status = "NEW", articleIds = listOf(1, 2, 3, 4), selectedArticleIds = listOf(1, 2, 3)),
+            DedupCluster(topic = "Paper", status = "NEW", articleIds = listOf(5), selectedArticleIds = listOf(5))
+        )
+
+        val topics = filter.candidateTopics(clusters, candidates)
+
+        assertEquals(mapOf(1L to "Qwen 4", 2L to "Qwen 4", 3L to "Qwen 4", 4L to "Qwen 4", 5L to "Paper"), topics)
+    }
+
+    @Test
+    fun `candidateTopics falls back to the selection, ignores unknown ids and keeps the first cluster`() {
+        val candidates = listOf(article(1, "A"), article(2, "B"))
+        val clusters = listOf(
+            DedupCluster(topic = "first", status = "NEW", selectedArticleIds = listOf(1, 99)),
+            DedupCluster(topic = "second", status = "NEW", articleIds = listOf(1, 2))
+        )
+
+        val topics = filter.candidateTopics(clusters, candidates)
+
+        assertEquals(mapOf(1L to "first", 2L to "second"), topics)
+    }
+
+    @Test
+    fun `clusterSizes counts distinct sources, so one feed's posts are one voice`() {
+        val candidates = listOf(
+            article(1, "a").copy(sourceId = "x-feed"),
+            article(2, "b").copy(sourceId = "x-feed"),
+            article(3, "c").copy(sourceId = "x-feed"),
+            article(4, "d").copy(sourceId = "techcrunch"),
+            article(5, "e").copy(sourceId = "verge"),
+            article(6, "f").copy(sourceId = "arxiv")
+        )
+        val topics = mapOf(1L to "MiniMax M4", 2L to "MiniMax M4", 3L to "MiniMax M4", 4L to "GPT 6.3", 5L to "GPT 6.3", 6L to "Paper")
+
+        val sizes = filter.clusterSizes(topics, candidates)
+
+        assertEquals(
+            listOf(ClusterSize("GPT 6.3", 2, 2), ClusterSize("MiniMax M4", 3, 1), ClusterSize("Paper", 1, 1)),
+            sizes
+        )
     }
 
     @Test
@@ -207,7 +254,7 @@ class TopicDedupFilterTest {
 
     @Test
     fun `budget scales with a large candidate set`() {
-        assertEquals(16470, filter.dedupOutputTokenBudget(183))
+        assertEquals(18300, filter.dedupOutputTokenBudget(183))
     }
 
     @Test
@@ -250,6 +297,16 @@ class TopicDedupFilterTest {
         assertNull(filter.abnormalFinishReason(responseFinishing(null)))
         assertNull(filter.abnormalFinishReason(responseFinishing(" ")))
         assertNull(filter.abnormalFinishReason(null))
+    }
+
+    @Test
+    fun `parses each cluster's full membership beside its selection`() {
+        val raw = """{"clusters":[{"topic":"Qwen 4","status":"NEW","articleIds":[1,2,3,4],"selectedArticleIds":[1,2,3]}]}"""
+
+        val cluster = filter.parseOrSalvage(raw, (1L..4L).map { article(it, "t$it") }).clusters.single()
+
+        assertEquals(listOf(1, 2, 3, 4), cluster.articleIds)
+        assertEquals(listOf(1, 2, 3), cluster.selectedArticleIds)
     }
 
     // --- Salvaging a truncated response --------------------------------------------------------

@@ -596,6 +596,32 @@ class LlmPipelineTest {
     }
 
     @Test
+    fun `every clustered candidate carries its cluster topic, a gated one none`() = runTest {
+        val used = scored(1)
+        val duplicate = scored(2)
+        val gated = scored(3)
+        every { modelResolver.resolve(any(), PipelineStage.FILTER) } returns filterModelDef
+        every { modelResolver.resolve(any(), PipelineStage.DEDUP) } returns filterModelDef
+        every { articleEligibilityService.findHistory(podcast) } returns EpisodeHistory.EMPTY
+        coEvery { topicDedupFilter.filter(any(), any(), any(), any(), any()) } returns DedupFilterResult(
+            filteredArticles = listOf(FilteredArticle(used, topic = "Qwen 4")),
+            usage = TokenUsage(100, 50),
+            dropped = listOf(
+                DroppedCandidate(2L, CandidateOutcome.DROPPED_AS_DUPLICATE),
+                DroppedCandidate(3L, CandidateOutcome.EXCLUDED_BY_GATE)
+            ),
+            candidateTopics = mapOf(1L to "Qwen 4", 2L to "Qwen 4")
+        )
+
+        val result = pipeline.dedup(listOf(used, duplicate, gated), podcast, runConfig)!!
+
+        assertEquals(
+            mapOf(1L to "Qwen 4", 2L to "Qwen 4", 3L to null),
+            result.candidates.associate { it.articleId to it.topic }
+        )
+    }
+
+    @Test
     fun `the gate is costed apart from the clustering call it relieves`() = runTest {
         every { modelResolver.resolve(any(), PipelineStage.FILTER) } returns filterModelDef
         every { modelResolver.resolve(any(), PipelineStage.DEDUP) } returns filterModelDef

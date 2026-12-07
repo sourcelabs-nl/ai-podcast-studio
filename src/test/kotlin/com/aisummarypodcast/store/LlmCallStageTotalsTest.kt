@@ -73,7 +73,7 @@ class LlmCallStageTotalsTest {
 
     @Test
     fun `scoring and recap are told apart although both record themselves as filter`() {
-        candidateRepository.insertIgnore(episodeId, 10L, CandidateOutcome.USED.name)
+        candidateRepository.insertIgnore(episodeId, 10L, CandidateOutcome.USED.name, null)
         call("filter", articleId = 10L, resolvedCostUsd = 0.004)
         call("filter", episodeId = episodeId, resolvedCostUsd = 0.007)
 
@@ -127,8 +127,8 @@ class LlmCallStageTotalsTest {
 
     @Test
     fun `scoring is complete only when every candidate has a request behind it`() {
-        candidateRepository.insertIgnore(episodeId, 10L, CandidateOutcome.USED.name)
-        candidateRepository.insertIgnore(episodeId, 11L, CandidateOutcome.USED.name)
+        candidateRepository.insertIgnore(episodeId, 10L, CandidateOutcome.USED.name, null)
+        candidateRepository.insertIgnore(episodeId, 11L, CandidateOutcome.USED.name, null)
         call("filter", articleId = 10L)
 
         val partial = llmCallRepository.scoreAttribution(episodeId)
@@ -149,7 +149,7 @@ class LlmCallStageTotalsTest {
 
     @Test
     fun `the request list and the stage totals count the same requests`() {
-        candidateRepository.insertIgnore(episodeId, 10L, CandidateOutcome.USED.name)
+        candidateRepository.insertIgnore(episodeId, 10L, CandidateOutcome.USED.name, null)
         call("filter", articleId = 10L)
         call("filter", episodeId = episodeId)
         call(CostStage.DEDUP, episodeId = episodeId)

@@ -472,7 +472,8 @@ class EpisodeService(
             episodeCandidateArticleRepository.insertIgnore(
                 episodeId = episodeId,
                 articleId = candidate.articleId,
-                outcome = candidate.outcome.name
+                outcome = candidate.outcome.name,
+                topic = candidate.topic
             )
         }
     }

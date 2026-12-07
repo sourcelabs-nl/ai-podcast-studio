@@ -252,6 +252,10 @@ app:
         url: https://openrouter.ai/api/alpha/decisions
         model: typesafe/jev-1.13
         threshold: 0.8
+        # A candidate judged already covered still passes when its new-development answer reaches
+        # this: a follow-up goes to the clustering call as a CONTINUATION. On episode 355 repeats
+        # scored 0.23-0.32 and follow-ups with new numbers 0.66-0.79.
+        new-development-threshold: 0.5
         summary-max-chars: 300
         max-request-chars: 150000
         timeout: 30s

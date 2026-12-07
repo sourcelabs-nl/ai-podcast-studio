@@ -21,8 +21,9 @@ import kotlin.time.measureTimedValue
 // 68 → 44). At roughly 90 output tokens per cluster — topic label, status, a CONTINUATION's
 // previousContext sentence, the selected ids — a 183-candidate day needs some 16,000 tokens, so
 // the budget has to scale with the candidate count. A fixed 8000-token cap truncated episode 191's
-// response mid-array at cluster 234 and cost the whole episode.
-private const val DEDUP_TOKENS_PER_CANDIDATE = 90
+// response mid-array at cluster 234 and cost the whole episode. Every candidate's id also appears
+// once in its cluster's articleIds, a few tokens more per candidate.
+private const val DEDUP_TOKENS_PER_CANDIDATE = 100
 private const val DEDUP_MIN_OUTPUT_TOKENS = 8000
 
 // Hard ceiling, so a degenerating response (a repetition loop emitting near-duplicate clusters
@@ -39,6 +40,9 @@ private const val HISTORICAL_TITLE_MAX_CHARS = 150
 // reports "STOP" and a response cut off at maxTokens reports "LENGTH".
 private const val NORMAL_FINISH_REASON = "STOP"
 
+// How many of the largest clusters the stage logs.
+private const val LOGGED_CLUSTER_COUNT = 5
+
 // The one cluster status for which an empty selection is a contract violation. The prompt allows a
 // CONTINUATION to select nothing ("no genuinely new information"); a NEW cluster must keep all its
 // articles, or the three most comprehensive.
@@ -54,6 +58,11 @@ data class DedupCluster(
     val topic: String = "",
     val status: String = "NEW",
     val previousContext: String? = null,
+    /**
+     * Every candidate in the cluster, selected or not: the cluster's real size. Nullable because a
+     * response that omits the field must still parse; its selection still says what to compose.
+     */
+    val articleIds: List<Int?>? = null,
     val selectedArticleIds: List<Int?> = emptyList()
 )
 
@@ -97,8 +106,17 @@ data class DedupFilterResult(
      * The candidates this stage removed, with the decision that removed them. The episode was
      * charged for scoring every one of them, so it records what became of each.
      */
-    val dropped: List<DroppedCandidate> = emptyList()
+    val dropped: List<DroppedCandidate> = emptyList(),
+    /**
+     * The cluster topic of every candidate the clustering call placed, keyed by article id. Covers
+     * the unselected members too, so a topic's real size survives the three-article selection cap.
+     * Gate-excluded candidates never reach clustering and have no entry.
+     */
+    val candidateTopics: Map<Long, String> = emptyMap()
 )
+
+/** How large one cluster was: its articles, and the distinct sources they came from. */
+data class ClusterSize(val topic: String, val articles: Int, val sources: Int)
 
 /** Articles resolved from the dedup clusters, plus how many repeat selections were discarded. */
 data class DedupSelection(
@@ -182,6 +200,9 @@ class TopicDedupFilter(
                 selection.duplicateSelections)
         }
 
+        val candidateTopics = candidateTopics(dedupResult.clusters, gatedCandidates)
+        logLargestClusters(clusterSizes(candidateTopics, gatedCandidates))
+
         log.info("[Dedup] Filter complete in {} — {} candidates ({}) → {} selected across {} clusters",
             elapsed, candidates.size, describeGate(candidates, gatedCandidates, gate),
             selection.articles.size, dedupResult.clusters.size)
@@ -190,8 +211,45 @@ class TopicDedupFilter(
             filteredArticles = selection.articles,
             usage = usage,
             gate = DedupGateUsage(gate.inputTokens, gate.requests, gate.reportedCostUsd),
-            dropped = droppedCandidates(candidates, gatedCandidates, selection.articles)
+            dropped = droppedCandidates(candidates, gatedCandidates, selection.articles),
+            candidateTopics = candidateTopics
         )
+    }
+
+    /**
+     * The cluster topic of each candidate, from every id a cluster names: its members and its
+     * selection, since a model may list a selected id only under `selectedArticleIds`. An id the
+     * candidates do not hold is ignored, and a candidate named by two clusters keeps the first.
+     */
+    internal fun candidateTopics(clusters: List<DedupCluster>, candidates: List<Article>): Map<Long, String> {
+        val candidateIds = candidates.map { it.id!! }.toSet()
+        val topics = linkedMapOf<Long, String>()
+        for (cluster in clusters) {
+            if (cluster.topic.isBlank()) continue
+            for (id in (cluster.articleIds.orEmpty() + cluster.selectedArticleIds).filterNotNull()) {
+                val articleId = id.toLong()
+                if (articleId in candidateIds) topics.putIfAbsent(articleId, cluster.topic)
+            }
+        }
+        return topics
+    }
+
+    /**
+     * Each topic's size, largest first. Sources are counted rather than articles: several posts
+     * from one feed are one voice, not a trend.
+     */
+    internal fun clusterSizes(candidateTopics: Map<Long, String>, candidates: List<Article>): List<ClusterSize> {
+        val sourceById = candidates.associate { it.id!! to it.sourceId }
+        return candidateTopics.entries
+            .groupBy({ it.value }, { it.key })
+            .map { (topic, ids) -> ClusterSize(topic, ids.size, ids.mapNotNull { sourceById[it] }.distinct().size) }
+            .sortedWith(compareByDescending<ClusterSize> { it.sources }.thenByDescending { it.articles })
+    }
+
+    private fun logLargestClusters(sizes: List<ClusterSize>) {
+        if (sizes.isEmpty()) return
+        log.info("[Dedup] Largest clusters by source count: {}",
+            sizes.take(LOGGED_CLUSTER_COUNT).joinToString("; ") { "${it.topic} (${it.sources} sources, ${it.articles} articles)" })
     }
 
     /**
@@ -531,6 +589,7 @@ class TopicDedupFilter(
             - "topic": short label for the topic
             - "status": "NEW" (not covered in recent episodes) or "CONTINUATION" (covered before)
             - "previousContext": (CONTINUATION only) one sentence describing what was covered before
+            - "articleIds": the IDs of ALL candidate articles in this cluster, selected or not
             - "selectedArticleIds": article IDs to keep for composition (max 3 per cluster)
 
             Rules:
@@ -542,7 +601,7 @@ class TopicDedupFilter(
             - NEW topics with more than 3 articles: select the 3 most comprehensive/complementary articles (prefer different sources, different angles)
             - Merge cross-source duplicates into one cluster (e.g., TechCrunch and The Verge covering the same announcement)
             - High-scoring single-source articles are likely unique — don't cluster them with loosely related topics
-            - Every candidate article must appear in exactly one cluster
+            - Every candidate article must appear in exactly one cluster's articleIds
 
             Respond with a JSON object: { "clusters": [ ... ] }
 

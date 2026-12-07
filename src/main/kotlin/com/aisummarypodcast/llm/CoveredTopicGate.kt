@@ -7,7 +7,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
 /**
- * The proposition put to Jev about each candidate.
+ * The first proposition put to Jev about each candidate: is it about an already-covered topic.
  *
  * The clauses after the first are not padding. Without them the model reads "about a topic that
  * appears in `covered_topics`" narrowly and lets through exactly what this stage exists to catch:
@@ -20,11 +20,29 @@ private const val ALREADY_COVERED_INSTRUCTIONS =
         "carries a different headline, or is a fresh analysis, benchmark or follow-up about the " +
         "already-covered thing."
 
-/** Prefix keeping a question key a valid identifier once an article id is appended. */
-private const val QUESTION_KEY_PREFIX = "a"
+/**
+ * The second proposition: does the candidate report something the covered topics do not describe.
+ *
+ * Asked apart from the first rather than folded into it. A candidate the first question catches but
+ * this one answers yes to is a follow-up, and it passes to the clustering call, which treats it as a
+ * `CONTINUATION` with new information. Excluding every follow-up starved episodes of their liveliest
+ * material: in episode 355 the gate removed all 20 candidates about the week's most-discussed topics.
+ * One proposition stating both sides did not work: probed on episode 355's candidates, it let
+ * straight repeats of the Gemini 4 Live and Qwen4-35B releases through at 0.65 and 0.75. Asked
+ * separately, those score 0.23 and 0.26 while new benchmark numbers about MiniMax M4 score 0.73.
+ */
+private const val NEW_DEVELOPMENT_INSTRUCTIONS =
+    "The candidate in `candidates.%s` reports a development that no topic in `covered_topics` " +
+        "already describes: a different model, version or release than the one covered, a launch of " +
+        "something covered only as a teaser or announcement, or new results or numbers about a " +
+        "covered thing."
 
-/** Rough characters per candidate beyond its title and summary: the key, the instructions, JSON. */
-private const val CANDIDATE_OVERHEAD_CHARS = 400
+/** Prefixes keeping a question key a valid identifier once an article id is appended. */
+private const val COVERED_KEY_PREFIX = "a"
+private const val NEW_DEVELOPMENT_KEY_PREFIX = "n"
+
+/** Rough characters per candidate beyond its title and summary: two keys, two instructions, JSON. */
+private const val CANDIDATE_OVERHEAD_CHARS = 750
 
 /**
  * What the gate decided, and what it cost.
@@ -105,9 +123,7 @@ class CoveredTopicGate(
                     "covered_topics" to coveredTopics,
                     "candidates" to chunk.associate { it.id.toString() to candidateState(it) }
                 ),
-                questions = chunk.associate {
-                    questionKey(it.id!!) to JevNoulQuestion(ALREADY_COVERED_INSTRUCTIONS.format(it.id))
-                },
+                questions = buildMap { chunk.forEach { putAll(questionsFor(it.id!!)) } },
                 endpoint = endpoint,
                 caller = JevCaller(stage = DEDUP_GATE_STAGE, episodeId = episodeId)
             )
@@ -122,8 +138,13 @@ class CoveredTopicGate(
             anyAnswer = true
             for (article in chunk) {
                 val id = article.id ?: continue
-                val value = answers.noul[questionKey(id)] ?: continue
-                if (value >= properties.threshold) excluded.add(id)
+                val covered = answers.noul[coveredKey(id)] ?: continue
+                // An unanswered follow-up question is read as "nothing new", so the gate never
+                // excludes less than it did before this question existed.
+                val newDevelopment = answers.noul[newDevelopmentKey(id)] ?: 0.0
+                if (covered >= properties.threshold && newDevelopment < properties.newDevelopmentThreshold) {
+                    excluded.add(id)
+                }
             }
         }
 
@@ -143,8 +164,15 @@ class CoveredTopicGate(
         return CoveredTopicGateResult(excluded, cost, answered = true, inputTokens = inputTokens, requests = requests)
     }
 
-    /** The question key for [articleId], which is also how an answer is found again. */
-    private fun questionKey(articleId: Long): String = "$QUESTION_KEY_PREFIX$articleId"
+    /** Both questions asked about [articleId], keyed so each answer is found again. */
+    private fun questionsFor(articleId: Long): Map<String, JevNoulQuestion> = mapOf(
+        coveredKey(articleId) to JevNoulQuestion(ALREADY_COVERED_INSTRUCTIONS.format(articleId)),
+        newDevelopmentKey(articleId) to JevNoulQuestion(NEW_DEVELOPMENT_INSTRUCTIONS.format(articleId))
+    )
+
+    private fun coveredKey(articleId: Long): String = "$COVERED_KEY_PREFIX$articleId"
+
+    private fun newDevelopmentKey(articleId: Long): String = "$NEW_DEVELOPMENT_KEY_PREFIX$articleId"
 
     private fun candidateState(article: Article): Map<String, String> = mapOf(
         "title" to article.title,

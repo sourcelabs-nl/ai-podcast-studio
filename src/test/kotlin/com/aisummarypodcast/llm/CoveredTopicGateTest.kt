@@ -136,6 +136,38 @@ class CoveredTopicGateTest {
     }
 
     @Test
+    fun `a covered candidate reporting a new development passes as a follow-up`() {
+        // Episode 355's shape: a straight repeat stays out, new numbers about a covered model pass.
+        answering("a1" to 0.96, "n1" to 0.23, "a2" to 0.94, "n2" to 0.73, "a3" to 0.9, "n3" to 0.5)
+
+        val result = gate().evaluate(listOf(article(1), article(2), article(3)), COVERED, "u1")
+
+        assertEquals(setOf(1L), result.excludedIds)
+    }
+
+    @Test
+    fun `the follow-up threshold is configurable`() {
+        answering("a1" to 0.96, "n1" to 0.6)
+
+        val result = gate(DedupGateProperties(newDevelopmentThreshold = 0.7))
+            .evaluate(listOf(article(1)), COVERED, "u1")
+
+        assertEquals(setOf(1L), result.excludedIds)
+    }
+
+    @Test
+    fun `each candidate is asked both whether it is covered and whether it is new`() {
+        val questions = slot<Map<String, JevNoulQuestion>>()
+        every { jevClient.ask(any(), any(), capture(questions), any(), any()) } returns JevAnswers(mapOf("a1" to 0.1))
+
+        gate().evaluate(listOf(article(1)), COVERED, "u1")
+
+        assertEquals(setOf("a1", "n1"), questions.captured.keys)
+        assertTrue(questions.captured.getValue("a1").instructions.contains("`candidates.1` is about a topic that already appears"))
+        assertTrue(questions.captured.getValue("n1").instructions.contains("`candidates.1` reports a development that no topic"))
+    }
+
+    @Test
     fun `the state carries the covered topics and truncated candidate summaries`() {
         val state = slot<Any>()
         every { jevClient.ask(any(), capture(state), any(), any(), any()) } returns JevAnswers(mapOf("a1" to 0.1))

@@ -2,13 +2,13 @@
 okf_version: "0.2"
 type: finding
 title: What Jev can decide for this pipeline, and what it cannot
-answers: deciding where Jev can carry a call in this pipeline and where it cannot, including whether to gate the scoring stage with it
+answers: deciding where Jev can carry a call in this pipeline and where it cannot, including whether to gate the scoring stage with it, and when the already-covered gate drops follow-ups or lets repeats through
 status: stable
 generated:
   by: claude-sonnet-5-5
-  at: 2026-09-30T00:00:00Z
+  at: 2026-12-07T00:00:00Z
 method: >
-  Three runs against the live APIs from this project's OPENROUTER_API_KEY.
+  Four runs against the live APIs from this project's OPENROUTER_API_KEY.
   (1) 40 articles drawn from the last 8 episodes via the REST API, each put
   through the current combined scoring prompt and through the split
   (Jev decisions + summary-only chat call), with the arm order alternated per
@@ -19,7 +19,10 @@ method: >
   2026, each put through Jev as a relevance gate reading the title plus the first
   0, 300, 800, 2,000 or 6,000 characters of the body, or the whole body, against
   the stored score as the reference. Cost read from each response's own usage.cost,
-  latency measured around the HTTP call.
+  latency measured around the HTTP call. (4) 2026-12-07: the already-covered gate's
+  proposition variants on episode 355's 51 candidates against 36 covered topics from
+  the 7 prior episodes, summaries cut to 300 characters, one batched call per
+  variant, about $0.0004 to $0.0005 and 10,000 to 12,000 input tokens per call.
 model_version: typesafe/jev-1.13-20260917
 stale_after: 2026-12-21T00:00:00Z
 ---
@@ -236,6 +239,37 @@ response is already checked for degeneracy.
 Chunk evenly rather than greedily. A greedy fill split those 186 candidates
 184 and 2, and because every chunk repeats the covered topics the second
 request carried the whole 190-topic list to ask about two articles.
+
+## The gate must ask the follow-up exception as its own question
+
+The first already-covered proposition counts a follow-up as covered. On episode
+355 (51 candidates, 36 covered topics) it scored 12 candidates at 0.8 or above
+(0.87 to 0.96), all about MiniMax M4, Qwen 4, Gemini 4 Live and Artificial
+Analysis posts. Production gated 20 of 51 that episode, and every gated topic
+was verified as covered in episodes 333, 335, 344 and 354, so the gate was
+correct by its own rule. The episode was dull because the most-discussed topics
+were all gated, not because of ranking. Topic size could not be checked then:
+the clustering stage kept at most 3 ids per cluster. The cluster topic is now
+stored per candidate in `episode_candidate_articles.topic` (change
+`store-dedup-cluster-size`).
+
+Three ways to let follow-ups through, each one batched call over the same 51
+candidates:
+
+| variant | result |
+|---|---|
+| A: one proposition, "reports nothing new ... a new development is not covered" | all 12 dropped below 0.8 (0.22 to 0.73), including straight repeats Gemini 4 Live (0.46) and Qwen4-35B release (0.57). Rejected |
+| B: one proposition, "adds nothing the label does not describe", with a clause that a different model or version, a launch after a teaser or new numbers does not count | still let repeats through (Gemini 4 Live 0.65, Qwen4-35B 0.75); only "Qwen 4 in 7 Minutes" stayed at 0.81. Rejected |
+| C: a separate positive question, "reports a development no covered topic describes" | repeats Gemini 4 Live 0.23, Qwen4-35B 0.26, "Qwen 4 in 7 Minutes" 0.32, a retweet 0.16; follow-ups MiniMax M4 Artificial Analysis index 0.73, Artificial Analysis replies 0.66 to 0.72, "Qwen 4 is looped" 0.77. Adopted |
+
+Variant C runs as a second question beside the unchanged first one: a candidate
+is excluded only when covered >= 0.8 and new-development < 0.5. Variant C is not
+meaningful alone: some fresh, non-covered candidates score 0.8 or above on it,
+which is why it is consulted only for candidates the first question flags.
+
+Jev answers one probability per proposition, and a proposition stating both an
+inclusion and an exception collapses toward the exception. Ask the exception as
+its own question. Change: `gate-passes-follow-up-news`.
 
 ## What Jev cannot take over in dedup
 
