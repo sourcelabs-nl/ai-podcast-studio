@@ -181,6 +181,10 @@ development date: see [[development-date-extraction-for-stale-news]].
 
 ## Dedup: batch the questions against one state
 
+The figures in this section and the next three are Jev 1.13's. The gate's model is
+Liquid d1.3-ultra, which on the two-question gate caught 18 of 20 planted repeats
+against Jev 1.13's 12 to 13: see [[decision-models-on-the-covered-gate]].
+
 The already-covered question is a `noul`, and it is the one place measured so
 far where Jev clearly beats what the pipeline does. Over 60 candidates (the 40
 articles of one episode plus 20 drawn from the previous episode, whose topics
@@ -308,7 +312,8 @@ explicitly from the client.
 Alpha endpoint, one provider, no fallback: a Jev outage has no OpenRouter
 routing behind it. A model that takes the same request on the same endpoint,
 with more than one provider, is described in
-[[decision-model-and-eu-hosting-alternatives]].
+[[decision-model-and-eu-hosting-alternatives]]. Six decision models measured on
+the gate's own candidates are compared in [[decision-models-on-the-covered-gate]].
 
 ## The gate's calls are visible as ordinary LLM requests
 

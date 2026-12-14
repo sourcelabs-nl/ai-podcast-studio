@@ -52,8 +52,10 @@ vs 89.3) and behind on When2Call (72.4 vs 81.0) and BRIGHT retrieval (45.9 vs
 47.5), with a median latency of 209 ms (Clef-flash 39 ms) against 524 ms for
 Jev. None of it is independently reproduced. The closest public task to the
 dedup gate's "already covered?" `noul` is retrieval relevance, where Clef is the
-weaker of the two, and the gate's planted-case result for Jev is the bar any
-replacement has to meet on this project's own candidates.
+weaker of the two, and the gate's planted-case result is the bar any
+replacement has to meet on this project's own candidates. Six decision models
+were measured that way in [[decision-models-on-the-covered-gate]], which does not
+include Clef.
 
 ## HostYourAI for EU-hosted inference
 

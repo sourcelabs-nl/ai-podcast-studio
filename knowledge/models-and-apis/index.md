@@ -22,6 +22,8 @@ change behaviour behind an unchanged name.
   Read when changing how threads are reconstructed from Narro-sourced X content.
 - [What Jev can decide for this pipeline, and what it cannot](jev-decisions-endpoint.md)  
   Read when deciding where Jev can carry a call in this pipeline and where it cannot, including whether to gate the scoring stage with it, and when the already-covered gate drops follow-ups or lets repeats through.
+- [On the already-covered gate, Liquid d1.3-ultra catches 18 of 20 repeats with no false exclusions at Jev's price, where Jev 1.13 catches 12](decision-models-on-the-covered-gate.md)  
+  Read when choosing or replacing the decision model behind the dedup already-covered gate, or judging whether a Decision Index ranking transfers to this pipeline.
 - [Jev as a script judge, measured against this project's own judge](jev-as-a-judge.md)  
   Read when considering Jev in place of, or alongside, ScriptJudge.
 - [The SQLite driver returns no generated keys from a batch](generated-keys-from-a-batch.md)  
