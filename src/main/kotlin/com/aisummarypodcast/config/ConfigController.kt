@@ -13,7 +13,9 @@ class ConfigController(private val appProperties: AppProperties) {
         val llmModels = mapOf(
             "filter" to appProperties.llm.defaults.filter,
             "dedup" to appProperties.llm.defaults.dedup,
-            "compose" to appProperties.llm.defaults.compose
+            "compose" to appProperties.llm.defaults.compose,
+            LlmModelOverrides.GATE_MODEL_KEY to
+                ModelReference(LlmModelOverrides.GATE_PROVIDER, appProperties.llm.dedup.gate.model)
         )
 
         return PodcastDefaultsResponse(

@@ -95,13 +95,14 @@ class CoveredTopicGate(
     /**
      * [episodeId] names the episode this runs for, so the gate's own requests appear in that
      * episode's request list. It is null on the preview path, which deduplicates before any episode
-     * exists.
+     * exists. [model] is the podcast's chosen decision model; null falls back to the configured one.
      */
     fun evaluate(
         candidates: List<Article>,
         coveredTopics: List<String>,
         userId: String,
-        episodeId: Long? = null
+        episodeId: Long? = null,
+        model: String? = null
     ): CoveredTopicGateResult {
         if (!properties.enabled) return CoveredTopicGateResult.NOT_RUN
         if (candidates.isEmpty()) return CoveredTopicGateResult.NOT_RUN
@@ -109,7 +110,7 @@ class CoveredTopicGate(
         // so, and would put an empty list in front of a model that has to judge against it.
         if (coveredTopics.isEmpty()) return CoveredTopicGateResult.NOT_RUN
 
-        val endpoint = JevEndpoint(properties.url, properties.model)
+        val endpoint = JevEndpoint(properties.url, model ?: properties.model)
         val excluded = mutableSetOf<Long>()
         var cost: Double? = null
         var anyAnswer = false

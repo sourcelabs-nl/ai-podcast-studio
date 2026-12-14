@@ -54,6 +54,17 @@ class CoveredTopicGateTest {
     }
 
     @Test
+    fun `asks the podcast's gate model and falls back to the configured one`() {
+        val endpoints = mutableListOf<JevEndpoint>()
+        every { jevClient.ask(any(), any(), any(), capture(endpoints), any()) } returns JevAnswers()
+
+        gate(DedupGateProperties(model = "liquid/d1.3-ultra")).evaluate(listOf(article(1)), COVERED, "u1", model = "baseten/mammoth-1")
+        gate(DedupGateProperties(model = "liquid/d1.3-ultra")).evaluate(listOf(article(1)), COVERED, "u1")
+
+        assertEquals(listOf("baseten/mammoth-1", "liquid/d1.3-ultra"), endpoints.map { it.model })
+    }
+
+    @Test
     fun `excludes a candidate at or above the threshold and keeps one below it`() {
         answering("a1" to 0.95, "a2" to 0.8, "a3" to 0.2)
 

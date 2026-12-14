@@ -6,6 +6,7 @@ import com.aisummarypodcast.eval.EpisodeScoringService
 import com.aisummarypodcast.eval.EvaluationRunRecorder
 import com.aisummarypodcast.llm.ArticleEligibilityService
 import com.aisummarypodcast.llm.ComposeStageResult
+import com.aisummarypodcast.llm.DEDUP_GATE_STAGE
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.llm.CostEstimator
 import com.aisummarypodcast.llm.DedupStageResult
@@ -1012,6 +1013,10 @@ class EpisodeService(
             droppedCostCents = cost.costCents ?: 0.0
         )
     }
+
+    /** The decision model the episode's already-covered gate ran on, or null when it never ran. */
+    fun dedupGateModel(episodeId: Long): String? =
+        llmCallRepository.findFirstByEpisodeIdAndStageOrderByIdAsc(episodeId, DEDUP_GATE_STAGE)?.model
 
     /**
      * The stages of this episode whose cost may be read from the requests it recorded rather than

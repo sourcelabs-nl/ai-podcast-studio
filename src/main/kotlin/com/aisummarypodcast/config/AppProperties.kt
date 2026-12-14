@@ -187,7 +187,7 @@ data class DedupProperties(
 data class DedupGateProperties(
     val enabled: Boolean = true,
     val url: String = "https://openrouter.ai/api/alpha/decisions",
-    val model: String = "typesafe/jev-1.13",
+    val model: String = "liquid/d1.3-ultra",
     val threshold: Double = 0.8,
     /** A covered candidate whose new-development answer reaches this passes as a follow-up. */
     val newDevelopmentThreshold: Double = 0.5,
@@ -196,7 +196,7 @@ data class DedupGateProperties(
     val timeout: Duration = Duration.ofSeconds(30)
 )
 
-enum class ModelType { LLM, TTS }
+enum class ModelType { LLM, TTS, DECISION }
 
 /**
  * A model's pricing, and whether a podcast may still choose it.
@@ -226,6 +226,17 @@ data class LlmModelOverrides(
 ) {
     operator fun get(key: String): ModelReference? = stages[key]
     fun isEmpty(): Boolean = stages.isEmpty()
+
+    /** The decision model for the already-covered gate, or null to use `app.llm.dedup.gate.model`. */
+    fun gateModel(): String? = stages[GATE_MODEL_KEY]?.model
+
+    companion object {
+        /** Not a [com.aisummarypodcast.llm.PipelineStage]: the gate runs inside dedup on a decision model. */
+        const val GATE_MODEL_KEY = "gate"
+
+        /** The gate calls OpenRouter's decisions endpoint, so this is the only provider it accepts. */
+        const val GATE_PROVIDER = "openrouter"
+    }
 }
 
 /**
@@ -247,7 +258,7 @@ data class StageDefaults(
 )
 
 /** The model every stage defaults to. Kept in step with `app.llm.defaults` in `application.yaml`. */
-private const val DEFAULT_STAGE_MODEL = "deepseek/deepseek-v4.1-flash"
+private const val DEFAULT_STAGE_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 
 data class BriefingProperties(
     val targetWords: Int = 1500,

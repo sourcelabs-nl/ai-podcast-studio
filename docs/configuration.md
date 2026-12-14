@@ -109,7 +109,7 @@ For an OpenRouter model, the configured price should be that of the cheapest end
 
 Requests to OpenRouter state the endpoint quantizations they accept, which excludes any endpoint reporting `unknown`. Vendor-native endpoints do not disclose a quantization, so every model served only by its own vendor (OpenAI, Anthropic, Google) answers with `404 No endpoints found`. Such a model is marked `selectable: false`: its pricing stays, because a registry entry is how a past episode's cost is resolved and deleting one would leave those episodes with no cost at all, but it is withheld from the models offered for selection so a stage cannot be pointed at something that cannot serve a request. This limits stage models to open-weight models served by third-party inference providers.
 
-Per-podcast overrides use the `llmModels` field, mapping stage names (`filter`, `dedup`, `compose`) to `{provider, model}` objects:
+Per-podcast overrides use the `llmModels` field, mapping stage names (`filter`, `dedup`, `compose`) and the dedup gate (`gate`, see [The dedup gate](#the-dedup-gate)) to `{provider, model}` objects:
 
 ```json
 {
@@ -123,7 +123,7 @@ The `GET /config/defaults` endpoint returns the selectable models grouped by pro
 
 ### The dedup gate
 
-The dedup stage runs a Jev decision ahead of its clustering call, dropping the candidates recent episodes already covered. It is configured globally under `app.llm.dedup.gate` rather than per podcast, because it takes one closed decision that does not vary by show:
+The dedup stage runs a decision-model call ahead of its clustering call, dropping the candidates recent episodes already covered. It is configured under `app.llm.dedup.gate`:
 
 ```yaml
 app:
@@ -132,16 +132,16 @@ app:
       gate:
         enabled: true
         url: https://openrouter.ai/api/alpha/decisions
-        model: typesafe/jev-1.13
+        model: liquid/d1.3-ultra
         threshold: 0.8
         summary-max-chars: 300
         max-request-chars: 150000
         timeout: 30s
 ```
 
-Jev is not a chat model and is absent from OpenRouter's `/api/v1/models` listing, so it is not a stage model and cannot be set through `llmModels`. Its `url` is configured rather than derived from the stored OpenRouter base URL, which points at the chat API. The credential is the existing OpenRouter one: without it the gate asks nothing and the stage runs ungated.
+A podcast can choose another decision model under the `gate` key of `llmModels`, with provider `openrouter`, or in the Models tab of its settings. The choice must be a selectable registry entry of `type: decision` (`liquid/d1.3-ultra`, `typesafe/jev-1.13`, `baseten/mammoth-1`, `perplexity/pplx-decider-v1.3:free`); anything else is rejected with 400. Decision models are not chat models and are absent from OpenRouter's `/api/v1/models` chat listing. The gate's `url` is configured rather than derived from the stored OpenRouter base URL, which points at the chat API. The credential is the existing OpenRouter one: without it the gate asks nothing and the stage runs ungated.
 
-`threshold` is the probability at or above which a candidate counts as already covered. It errs high on purpose, because a false exclusion silently removes a story from the episode while a false inclusion only leaves the clustering call the work it already does. `summary-max-chars` and `max-request-chars` bound the request: the endpoint rejects on size rather than on question count, and every measurement behind these defaults is recorded in `knowledge/models-and-apis/jev-decisions-endpoint.md`.
+`threshold` is the probability at or above which a candidate counts as already covered. It errs high on purpose, because a false exclusion silently removes a story from the episode while a false inclusion only leaves the clustering call the work it already does. `summary-max-chars` and `max-request-chars` bound the request: the endpoint rejects on size rather than on question count, and every measurement behind these defaults is recorded in `knowledge/models-and-apis/jev-decisions-endpoint.md`, and the model comparison in `knowledge/models-and-apis/decision-models-on-the-covered-gate.md`.
 
 Setting `enabled: false` restores the stage's behaviour from before the gate existed, which is also what happens by itself whenever the endpoint is unavailable.
 

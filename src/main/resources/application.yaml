@@ -91,64 +91,42 @@ app:
         output-cost-per-mtok: 25.00
         selectable: false
       # Prices below are the cheapest endpoint that clears the quantization floor, since that is what
-      # routing can actually select. Verified against OpenRouter's /api/v1/models and
-      # /api/v1/models/{id}/endpoints on 2026-09-07.
-      # The July release, and the filter/dedup default: 14 of 29 endpoints eligible, cheapest
-      # OpenInference. Better and cheaper than the April release on every axis — Artificial Analysis
-      # intelligence 40.8 / coding 69.1 / agentic 41.9 against no index / 56.2 / 23.8, and $0.05
-      # against $0.0886 in. Its 1.31M context also exceeds the April model's 1.05M.
-      "[deepseek/deepseek-v4-flash-0731]":
-        type: llm
-        input-cost-per-mtok: 0.05
-        output-cost-per-mtok: 0.16
-      # The April release (canonical slug deepseek-v4-flash-20260423), superseded as the default but
-      # kept so episodes generated on it still resolve a cost. 10 of 15 endpoints eligible.
-      "[deepseek/deepseek-v4-flash]":
-        type: llm
-        input-cost-per-mtok: 0.0886
-        output-cost-per-mtok: 0.1772
-      # OpenRouter alias (note the leading "~") that always routes to the newest V4 Flash release.
-      # Its cheapest eligible endpoint prices identically to deepseek-v4-flash-0731, which is what it
-      # currently resolves to, but the target moves without notice — so cost tracking for this entry
-      # is approximate by design, and a new target can bring different reasoning defaults with it.
-      "[~deepseek/deepseek-v4-flash-latest]":
-        type: llm
-        input-cost-per-mtok: 0.05
-        output-cost-per-mtok: 0.16
-      # 9 of 16 endpoints eligible, cheapest StreamLake.
-      "[deepseek/deepseek-v4-pro]":
-        type: llm
-        input-cost-per-mtok: 0.9553
-        output-cost-per-mtok: 1.9105
-      # 17 of 33 endpoints eligible, cheapest StreamLake.
-      "[z-ai/glm-5.2]":
-        type: llm
-        input-cost-per-mtok: 0.42
-        output-cost-per-mtok: 1.32
-      # 12 of 28 endpoints eligible (7 fp4 and 9 unknown are excluded by the floor), cheapest
-      # GMICloud. Only a fallback — OpenRouter reports the real cost per call and the pipeline uses
+      # routing can actually select. Verified against OpenRouter's /api/v1/models/{id}/endpoints on
+      # 2026-12-14. Only a fallback: OpenRouter reports the real cost per call and the pipeline uses
       # that wherever it is present.
-      "[z-ai/glm-5.3]":
+      # The December release. 1 of 6 endpoints clears the floor (Inferact, Cloudflare and DeepSeek
+      # report "unknown", both Relace endpoints are fp4); the only eligible one is Crusoe fp8.
+      "[deepseek/deepseek-v4.1-flash-1214]":
         type: llm
-        input-cost-per-mtok: 1.12
-        output-cost-per-mtok: 3.52
-      # 5 of 8 endpoints eligible; a live probe with the floor and the account's provider guardrails
-      # applied routed to Novita, whose price this is. DeepSeek's own endpoint is cheaper overall at
-      # $0.15/$0.60 but reports quantization "unknown", so the floor rejects it, as it does Fireworks
-      # (unknown) and Morph (fp4). Only a fallback, like the entries above: OpenRouter reports the
-      # real cost per call and the pipeline uses that wherever it is present.
-      "[deepseek/deepseek-v4.1-flash]":
+        input-cost-per-mtok: 0.2117
+        output-cost-per-mtok: 0.876
+      # 3 of 12 endpoints clear the floor (Nebius, BaseTen and Z.AI, all fp8, same price); Mistral is
+      # nvfp4 and the rest report "unknown".
+      "[z-ai/glm-5.4]":
         type: llm
-        input-cost-per-mtok: 0.30
-        output-cost-per-mtok: 1.20
-      # The October release (canonical slug deepseek-v4.1-flash-20261017). 8 of 17 endpoints clear the
-      # floor (Relace, Cloudflare, DeepSeek and five others report "unknown", Wafer is mxfp4); the
-      # cheapest eligible is DeepInfra fp8, whose price this is. Verified against OpenRouter's
-      # /api/v1/models/{id}/endpoints on 2026-10-19. Only a fallback, like the entries above.
-      "[deepseek/deepseek-v4.1-flash-1017]":
-        type: llm
-        input-cost-per-mtok: 0.0784
-        output-cost-per-mtok: 0.2352
+        input-cost-per-mtok: 1.40
+        output-cost-per-mtok: 4.40
+      # Decision models for the already-covered gate, served on /api/alpha/decisions rather than chat
+      # completions. Output is billed at zero. Prices from OpenRouter's
+      # /api/v1/models?output_modalities=decisions on 2026-12-14. These four are the ones that took the
+      # gate's request and caught most planted repeats; see
+      # knowledge/models-and-apis/decision-models-on-the-covered-gate.md.
+      "[liquid/d1.3-ultra]":
+        type: decision
+        input-cost-per-mtok: 0.042
+        output-cost-per-mtok: 0
+      "[typesafe/jev-1.13]":
+        type: decision
+        input-cost-per-mtok: 0.042
+        output-cost-per-mtok: 0
+      "[baseten/mammoth-1]":
+        type: decision
+        input-cost-per-mtok: 0.10
+        output-cost-per-mtok: 0
+      "[perplexity/pplx-decider-v1.3:free]":
+        type: decision
+        input-cost-per-mtok: 0
+        output-cost-per-mtok: 0
     openai:
       "[tts-1-hd]":
         type: tts
@@ -172,12 +150,10 @@ app:
     # only fp8 and wider. A closed-weight vendor model (openai/, anthropic/) is routed without the
     # floor, since only its vendor serves it.
     defaults:
-      # Every stage runs DeepSeek v4.1 Flash. It is dearer per token than v4-flash-0731 ($0.30/$1.20
-      # against $0.05/$0.16), which on real episode traffic works out at roughly a cent more per
-      # episode across scoring, dedup and recap, largely paid back by compose leaving GLM-5.3.
+      # Every stage runs DeepSeek v4.1 Flash (December release).
       filter:
         provider: openrouter
-        model: deepseek/deepseek-v4.1-flash
+        model: deepseek/deepseek-v4.1-flash-1214
       # Dedup clusters today's candidates against recent (title-only, capped) historical articles
       # and emits structured JSON. Reasoning tokens are charged against the output cap, and a model
       # left to its own default reasoning consumed that entire budget and returned empty content,
@@ -185,22 +161,19 @@ app:
       # effort of "none"; v4.1 Flash honours it, measured at 0 reasoning tokens.
       dedup:
         provider: openrouter
-        model: deepseek/deepseek-v4.1-flash
-      # DeepSeek v4.1 Flash writes better prose here than GLM-5.3, which held this stage before it.
-      # It is also cheaper through the routing floor ($0.30/$1.20 against $1.12/$3.52) and carries a
-      # 1M context on four of its five eligible endpoints, so a large article set with tool calls has
-      # room. Compose is judged on prose, not on the reasoning and coding indices that ranked
-      # GLM-5.3 highest. Probed live at the stage's own medium effort: it honours the reasoning block
-      # (58 reasoning tokens, not a runaway default) and returns a proper finish_reason.
+        model: deepseek/deepseek-v4.1-flash-1214
+      # DeepSeek v4.1 Flash writes better prose here than GLM, which held this stage before it, and
+      # is cheaper through the routing floor. Compose is judged on prose, not on the reasoning and
+      # coding indices that rank GLM highest.
       compose:
         provider: openrouter
-        model: deepseek/deepseek-v4.1-flash
+        model: deepseek/deepseek-v4.1-flash-1214
       # The judge only locates turns in a script it is handed, so it needs recall and no prose. It
       # runs once per script over an archive of 166, which is why it stays on the cheapest model
       # every other structured stage already uses rather than the model that wrote the script.
       eval:
         provider: openrouter
-        model: deepseek/deepseek-v4.1-flash
+        model: deepseek/deepseek-v4.1-flash-1214
     max-cost-cents: 200
     # Request timeout per stage. One blanket value cannot serve them all: scoring returns in seconds
     # and dedup in 21s-1m44s, while a single compose request runs 1-5 minutes (281s measured at
@@ -250,7 +223,10 @@ app:
         # configured rather than derived from the stored OpenRouter base URL, which points at the
         # chat API and is user-editable.
         url: https://openrouter.ai/api/alpha/decisions
-        model: typesafe/jev-1.13
+        # Liquid d1.3-ultra caught 18 of 20 planted repeats with no fresh candidate excluded, against
+        # 12 for Jev 1.13, at the same cost per request. See
+        # knowledge/models-and-apis/decision-models-on-the-covered-gate.md.
+        model: liquid/d1.3-ultra
         threshold: 0.8
         # A candidate judged already covered still passes when its new-development answer reaches
         # this: a follow-up goes to the clustering call as a CONTINUATION. On episode 355 repeats

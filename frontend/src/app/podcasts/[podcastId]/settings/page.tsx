@@ -395,7 +395,7 @@ export default function PodcastSettingsPage() {
       <Tabs value={currentTab} onValueChange={(v) => setTab(v as typeof TABS[number])}>
         <TabsList>
           <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="llm">LLM</TabsTrigger>
+          <TabsTrigger value="llm">Models</TabsTrigger>
           <TabsTrigger value="tts">TTS</TabsTrigger>
           <TabsTrigger value="compose">Compose</TabsTrigger>
           <TabsTrigger value="research">Research</TabsTrigger>
@@ -556,7 +556,7 @@ export default function PodcastSettingsPage() {
         <TabsContent value="llm">
           <Card>
             <CardHeader>
-              <CardTitle>LLM Settings</CardTitle>
+              <CardTitle>Models</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <FieldGroup label="LLM Models" description="Override the LLM model per pipeline stage. Filter handles scoring/summarization. Dedup clusters and deduplicates articles against recent episodes. Compose handles script writing.">
@@ -634,6 +634,51 @@ export default function PodcastSettingsPage() {
                     </div>
                   );
                 })}
+              </FieldGroup>
+              <FieldGroup label="Decision Model" description="Decision model for the already-covered gate in dedup. It answers closed questions (is this candidate about a topic recent episodes already covered?) before the clustering call. Runs on OpenRouter's decisions endpoint.">
+                {(() => {
+                  const override = form.llmModels?.gate;
+                  const defaultRef = defaults?.llmModels?.gate;
+                  const decisionModels = defaults?.availableModels?.openrouter?.filter((m) => m.type === "decision") ?? [];
+                  const activeModel = override?.model ?? defaultRef?.model ?? "";
+                  return (
+                    <div className="space-y-1">
+                      <div className="flex gap-2">
+                        <Select
+                          value={activeModel}
+                          onValueChange={(model) => {
+                            update("llmModels", { ...(form.llmModels ?? {}), gate: { provider: "openrouter", model } });
+                          }}
+                        >
+                          <SelectTrigger className="flex-1">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {decisionModels.map((m) => (
+                              <SelectItem key={m.name} value={m.name}>{m.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {override && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              const currentModels = { ...form.llmModels };
+                              delete currentModels.gate;
+                              update("llmModels", Object.keys(currentModels).length > 0 ? currentModels : undefined);
+                            }}
+                          >
+                            Reset
+                          </Button>
+                        )}
+                      </div>
+                      {defaultRef && !override && (
+                        <p className="text-xs text-muted-foreground">Using system default</p>
+                      )}
+                    </div>
+                  );
+                })()}
               </FieldGroup>
               <FieldGroup label="Relevance Threshold" description="Minimum relevance score (1-10) an article must receive to be included in the episode. Higher = stricter filtering, fewer articles. Default: 5.">
                 <input

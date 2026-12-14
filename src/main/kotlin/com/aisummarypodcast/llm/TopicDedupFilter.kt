@@ -140,7 +140,8 @@ class TopicDedupFilter(
         history: EpisodeHistory,
         userId: String,
         modelDef: ResolvedModel,
-        episodeId: Long? = null
+        episodeId: Long? = null,
+        gateModel: String? = null
     ): DedupFilterResult {
         if (candidates.isEmpty()) {
             return DedupFilterResult(emptyList(), TokenUsage(0, 0))
@@ -153,7 +154,7 @@ class TopicDedupFilter(
         // before the clustering call rather than by it. A gate that answers nothing leaves every
         // candidate here, which is exactly how the stage behaved before it existed.
         val gate = withContext(Dispatchers.IO) {
-            coveredTopicGate.evaluate(candidates, history.coveredTopics, userId, episodeId)
+            coveredTopicGate.evaluate(candidates, history.coveredTopics, userId, episodeId, gateModel)
         }
         val gatedCandidates = keepGateFromEmptyingTheEpisode(candidates, gate)
 

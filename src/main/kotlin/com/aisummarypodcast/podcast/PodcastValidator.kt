@@ -1,5 +1,9 @@
 package com.aisummarypodcast.podcast
 
+import com.aisummarypodcast.config.AppProperties
+import com.aisummarypodcast.config.LlmModelOverrides
+import com.aisummarypodcast.config.ModelReference
+import com.aisummarypodcast.config.ModelType
 import com.aisummarypodcast.store.Podcast
 import com.aisummarypodcast.store.PodcastStyle
 import com.aisummarypodcast.store.TtsProviderType
@@ -8,11 +12,11 @@ import java.time.ZoneId
 
 /**
  * Checks a fully built [Podcast] before it is persisted. Throws on the first failure, in a fixed
- * order: TTS config, timezone, fullBodyThreshold, composeSettings, subtopics, rapid-fire limits.
- * Language, provider and style are rejected earlier, while the request is mapped.
+ * order: TTS config, timezone, fullBodyThreshold, composeSettings, subtopics, rapid-fire limits,
+ * gate model. Language, provider and style are rejected earlier, while the request is mapped.
  */
 @Component
-class PodcastValidator {
+class PodcastValidator(private val appProperties: AppProperties) {
 
     /** @throws InvalidPodcastException or [InvalidComposeSettingsException] when a rule fails. */
     fun validate(podcast: Podcast) {
@@ -25,6 +29,16 @@ class PodcastValidator {
         validateSubtopics(podcast.subtopics?.weights)
         validateRapidFireThreshold(podcast.rapidFireWeightThreshold)
         validateRapidFireMaxItems(podcast.rapidFireMaxItems)
+        validateGateModel(podcast.llmModels?.get(LlmModelOverrides.GATE_MODEL_KEY))
+    }
+
+    /** The gate calls the decisions endpoint, so only a configured, selectable decision model can serve it. */
+    private fun validateGateModel(gate: ModelReference?) {
+        if (gate == null) return
+        val cost = appProperties.models[gate.provider]?.get(gate.model)
+        if (gate.provider != LlmModelOverrides.GATE_PROVIDER || cost == null || cost.type != ModelType.DECISION || !cost.selectable) {
+            throw InvalidPodcastException("Gate model '${gate.provider}/${gate.model}' is not an available decision model")
+        }
     }
 
     private fun validateTtsConfig(ttsProvider: TtsProviderType, style: PodcastStyle, ttsVoices: Map<String, String>?): String? {

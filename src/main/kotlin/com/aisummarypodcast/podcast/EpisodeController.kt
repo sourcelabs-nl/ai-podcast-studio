@@ -69,9 +69,7 @@ class EpisodeController(
             EpisodeCostContext(
                 scoreStage = episodeService.scoreStageSummary(episodeId),
                 costFor = stageCostFn,
-                // The gate runs on a configured model rather than one resolved per podcast, so the
-                // costs view has nowhere else to read its name from.
-                dedupGateModel = appProperties.llm.dedup.gate.model,
+                dedupGateModel = episodeService.dedupGateModel(episodeId),
                 projection = episodeService.costProjection(episodeId)
             )
         ))

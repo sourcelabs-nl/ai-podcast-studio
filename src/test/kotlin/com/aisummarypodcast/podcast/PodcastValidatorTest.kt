@@ -1,5 +1,16 @@
 package com.aisummarypodcast.podcast
 
+import com.aisummarypodcast.config.AppProperties
+import com.aisummarypodcast.config.BriefingProperties
+import com.aisummarypodcast.config.ComposeProperties
+import com.aisummarypodcast.config.EncryptionProperties
+import com.aisummarypodcast.config.EpisodesProperties
+import com.aisummarypodcast.config.FeedProperties
+import com.aisummarypodcast.config.LlmProperties
+import com.aisummarypodcast.config.LlmModelOverrides
+import com.aisummarypodcast.config.ModelCost
+import com.aisummarypodcast.config.ModelReference
+import com.aisummarypodcast.config.ModelType
 import com.aisummarypodcast.store.Podcast
 import com.aisummarypodcast.store.PodcastStyle
 import com.aisummarypodcast.store.Subtopics
@@ -11,14 +22,68 @@ import org.junit.jupiter.api.assertThrows
 
 class PodcastValidatorTest {
 
-    private val validator = PodcastValidator()
+    private val validator = PodcastValidator(
+        AppProperties(
+            llm = LlmProperties(),
+            briefing = BriefingProperties(),
+            episodes = EpisodesProperties(),
+            feed = FeedProperties(),
+            encryption = EncryptionProperties(masterKey = "test"),
+            compose = ComposeProperties(maxArticles = 40),
+            models = mapOf(
+                "openrouter" to mapOf(
+                    "liquid/d1.3-ultra" to ModelCost(type = ModelType.DECISION),
+                    "typesafe/jev-0.1" to ModelCost(type = ModelType.DECISION, selectable = false),
+                    "deepseek/deepseek-v4.1-flash-1214" to ModelCost(type = ModelType.LLM)
+                )
+            )
+        )
+    )
+
     private val base = Podcast(id = "p1", userId = "u1", name = "Test", topic = "tech")
+
+    private fun withGate(model: String) = base.copy(
+        llmModels = LlmModelOverrides(mapOf(LlmModelOverrides.GATE_MODEL_KEY to ModelReference("openrouter", model)))
+    )
 
     private fun invalid(podcast: Podcast): String =
         assertThrows<InvalidPodcastException> { validator.validate(podcast) }.message!!
 
     private fun invalidCompose(settings: Map<String, String>): String =
         assertThrows<InvalidComposeSettingsException> { validator.validate(base.copy(composeSettings = settings)) }.message!!
+
+    @Test
+    fun `a configured decision model is accepted as gate model`() {
+        assertDoesNotThrow { validator.validate(withGate("liquid/d1.3-ultra")) }
+    }
+
+    @Test
+    fun `a chat model is rejected as gate model`() {
+        assertEquals(
+            "Gate model 'openrouter/deepseek/deepseek-v4.1-flash-1214' is not an available decision model",
+            invalid(withGate("deepseek/deepseek-v4.1-flash-1214"))
+        )
+    }
+
+    @Test
+    fun `an unknown or unselectable model is rejected as gate model`() {
+        assertEquals(
+            "Gate model 'openrouter/nobody/nothing' is not an available decision model",
+            invalid(withGate("nobody/nothing"))
+        )
+        assertEquals(
+            "Gate model 'openrouter/typesafe/jev-0.1' is not an available decision model",
+            invalid(withGate("typesafe/jev-0.1"))
+        )
+    }
+
+    @Test
+    fun `a gate model on another provider is rejected`() {
+        val podcast = base.copy(
+            llmModels = LlmModelOverrides(mapOf(LlmModelOverrides.GATE_MODEL_KEY to ModelReference("openai", "liquid/d1.3-ultra")))
+        )
+        assertEquals("Gate model 'openai/liquid/d1.3-ultra' is not an available decision model", invalid(podcast))
+    }
 
     @Test
     fun `a default podcast is valid`() {

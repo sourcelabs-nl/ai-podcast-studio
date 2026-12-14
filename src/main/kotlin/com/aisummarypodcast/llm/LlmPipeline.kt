@@ -367,7 +367,7 @@ class LlmPipeline(
         // Dedup retries internally (see TopicDedupFilter). If it still fails, we deliberately let the
         // exception propagate to fail the episode rather than silently composing un-deduped articles —
         // skipping dedup can produce a low-quality episode that repeats recently-covered topics.
-        val dedupResult = topicDedupFilter.filter(eligible, history, podcast.userId, dedupModelDef, episodeId)
+        val dedupResult = topicDedupFilter.filter(eligible, history, podcast.userId, dedupModelDef, episodeId, podcast.llmModels?.gateModel())
 
         if (dedupResult.filteredArticles.isEmpty()) {
             log.info("[LLM] All articles filtered as duplicates for podcast '{}' ({}) — skipping briefing generation", podcast.name, podcast.id)
@@ -689,7 +689,7 @@ class LlmPipeline(
         val history = articleEligibilityService.findHistory(podcast)
         // Let a dedup failure surface (the preview controller reports it as an error event) rather
         // than silently previewing un-deduped articles — consistent with the generation path.
-        val dedupResult = topicDedupFilter.filter(eligible, history, podcast.userId, dedupModelDef)
+        val dedupResult = topicDedupFilter.filter(eligible, history, podcast.userId, dedupModelDef, gateModel = podcast.llmModels?.gateModel())
 
         if (dedupResult.filteredArticles.isEmpty()) {
             log.info("[LLM Preview] All articles filtered as duplicates for podcast '{}' ({})", podcast.name, podcast.id)
