@@ -49,4 +49,4 @@ Negative results are recorded on the same terms as positive ones.
 - [Episode 303 keeps the stakes-first strengths, but its rapid-fire repeated four of six stories and stacked numbers](compose-stakes-first-episode-303.md)  
   Read when judging how the stakes-first compose rules held up on a second episode, diagnosing a rapid-fire segment that retells stories already told, or a script that stacks numbers despite the numbers-for-the-ear rule.
 - [The Spring AI Agent graph pipeline matches the old PipelineRunner on quality, adds resume, and costs about 620 more lines of main code](spring-ai-agent-graph-vs-pipeline-runner.md)  
-  Read when asking why the production pipeline runs as a Spring AI Agent graph, what the migration measured and cost in code, or what the framework replaces and what it leaves to us.
+  Read when asking why the production pipeline runs as a Spring AI Agent graph rather than plain code or one general-purpose agent, what the migration measured and cost in code, or what the framework replaces and what it leaves to us.

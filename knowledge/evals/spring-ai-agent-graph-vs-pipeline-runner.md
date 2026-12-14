@@ -2,7 +2,7 @@
 okf_version: "0.2"
 type: experiment
 title: The Spring AI Agent graph pipeline matches the old PipelineRunner on quality, adds resume, and costs about 620 more lines of main code
-answers: asking why the production pipeline runs as a Spring AI Agent graph, what the migration measured and cost in code, or what the framework replaces and what it leaves to us
+answers: asking why the production pipeline runs as a Spring AI Agent graph rather than plain code or one general-purpose agent, what the migration measured and cost in code, or what the framework replaces and what it leaves to us
 status: draft
 generated:
   by: claude-sonnet-5-5
@@ -101,6 +101,25 @@ Checked on 2026-12-04.
   Research ran again (4 calls), because a node is checkpointed only when it
   completes.
 - The dashboard showed no console errors.
+
+## Why not one general-purpose agent instead
+
+A single tool-calling agent given the pipeline's context could run the same steps,
+but the pipeline's order is fixed (score, dedup with its gate, research, compose,
+TTS), so the hard part is not choosing the next step. Such an agent could skip or
+reorder the steps that protect an episode (dedup, the cost gate), re-reads its
+whole context on every step where each stage now sees only its own input, is not
+reproducible enough for A/B runs through the experiments API, and cannot resume
+mid-run. The open-ended part of the pipeline already runs as an agent loop: the
+research node, with a search budget.
+
+The alternative to the graph is plain code, not an agent. The old PipelineRunner
+was that, at equal quality and about 620 fewer lines; the graph is kept for
+checkpoints and resume. Spring's own ModelGraphAgent post (2026-12-09) draws the
+same line: "If the control flow is not the hard part of your problem, ordinary
+code calling a model is simpler, and you should prefer it," with an open tool loop
+"exactly what you want" for problems whose steps nobody can predict. The post also
+states the API is not final on its way to Spring AI 3.0.
 
 ## Decision
 

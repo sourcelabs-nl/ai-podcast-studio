@@ -1,6 +1,10 @@
 # Log
 
-Newest first. Each entry begins with `## [YYYY-MM-DD]` followed by the operation,
+Newest first. Each entry begins with `## [2026-12-14] Record
+
+`evals/spring-ai-agent-graph-vs-pipeline-runner.md`: why the pipeline is not one general-purpose agent. The order is fixed, so an agent adds skipped or reordered protective steps, full-context re-reads, irreproducible A/B runs and no resume; the open-ended research step already runs as an agent loop. The alternative to the graph is plain code, which Spring's ModelGraphAgent post also recommends when control flow is not the hard part.
+
+## [YYYY-MM-DD]` followed by the operation,
 so recent activity reads with `grep "^## \[" knowledge/log*.md | head -10`. Past
 months move unchanged into `log-archive-YYYY-MM.md` once this file grows past a
 screen.
