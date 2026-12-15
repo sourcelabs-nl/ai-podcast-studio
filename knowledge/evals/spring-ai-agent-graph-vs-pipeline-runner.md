@@ -111,7 +111,10 @@ reorder the steps that protect an episode (dedup, the cost gate), re-reads its
 whole context on every step where each stage now sees only its own input, is not
 reproducible enough for A/B runs through the experiments API, and cannot resume
 mid-run. The open-ended part of the pipeline already runs as an agent loop: the
-research node, with a search budget.
+research node, with a search budget. Measured against the pipeline on one
+episode, Claude Code given the raw articles and a one-page brief lost 16 of 18
+blind comparisons at about ten times the LLM cost: see
+[[general-purpose-agent-vs-pipeline]].
 
 The alternative to the graph is plain code, not an agent. The old PipelineRunner
 was that, at equal quality and about 620 fewer lines; the graph is kept for

@@ -1,13 +1,21 @@
 # Log
 
-Newest first. Each entry begins with `## [2026-12-14] Record
-
-`evals/spring-ai-agent-graph-vs-pipeline-runner.md`: why the pipeline is not one general-purpose agent. The order is fixed, so an agent adds skipped or reordered protective steps, full-context re-reads, irreproducible A/B runs and no resume; the open-ended research step already runs as an agent loop. The alternative to the graph is plain code, which Spring's ModelGraphAgent post also recommends when control flow is not the hard part.
-
-## [YYYY-MM-DD]` followed by the operation,
+Newest first. Each entry begins with `## [YYYY-MM-DD]` followed by the operation,
 so recent activity reads with `grep "^## \[" knowledge/log*.md | head -10`. Past
 months move unchanged into `log-archive-YYYY-MM.md` once this file grows past a
 screen.
+
+## [2026-12-15] Record
+
+`evals/general-purpose-agent-vs-pipeline.md`: the claim "build agents on a generic harness, quality sits in tools and context" tested with four more arms on episode 361's window. Skills without tools (Sonnet in context) lost 18 of 18 to the pipeline (Opus judge) and cost $1.39 to $1.58 a run. Tools with a thin instruction lost 18 of 18 (Opus) and 17 of 18 (GPT) because Claude cut the plan to 6 to 12 articles. With the production config, history block, length parity and a firm instruction (684 lines of custom code, $0.146 to $0.177 and about three minutes a run, 14 to 19 of the pipeline's 23 articles chosen, 18 articles common to all three runs) the agent won 4 (Opus), 3 (Opus told the word counts) and 2 (GPT) of 18. A control that composed from the pipeline's exact selection still lost 16 of 18 (Opus) and 11 to 12 of 18 (GPT), mainly on listenability; the compose port lacks research snippets and previously-covered context that are not stored. The dedup gate excluding nothing in v2 was a model-version difference (jev-1.13 in episode 361, liquid/d1.3-ultra now), not a bug.
+
+## [2026-12-14] Record
+
+`evals/general-purpose-agent-vs-pipeline.md`: Claude Code (Sonnet, safe mode) given the 571 raw articles of episode 361's window and a one-page brief wrote a well-formed 1500-word interview in 73 to 105 s for $0.32 to $0.44. Against the pipeline's four scripts it lost 16 of 18 blind pairwise verdicts (Opus judge, both orders), on news selection and depth; attention scores overlapped. Its selection varied widely between runs. Confounds: pipeline scripts overshoot the word target by 50 to 75 percent, and the judge is Claude. With Haiku 5.5 as the agent model ($0.18 to $0.29 a run) the pipeline won 18 of 18; the agent wrote with Sonnet or Haiku, the pipeline with DeepSeek Flash at medium reasoning. Opus 5.5 as agent ($0.56 to $0.77) and a second judge, openai/gpt-6.3-astra: the pipeline wins 16 (Claude judge) or 11 (GPT judge) of 18 against Sonnet and Opus, 18 of 18 against Haiku; the agent wins listenability.
+
+## [2026-12-14] Record
+
+`evals/spring-ai-agent-graph-vs-pipeline-runner.md`: why the pipeline is not one general-purpose agent. The order is fixed, so an agent adds skipped or reordered protective steps, full-context re-reads, irreproducible A/B runs and no resume; the open-ended research step already runs as an agent loop. The alternative to the graph is plain code, which Spring's ModelGraphAgent post also recommends when control flow is not the hard part.
 
 ## [2026-12-14] Lint
 
