@@ -5,6 +5,10 @@ so recent activity reads with `grep "^## \[" knowledge/log*.md | head -10`. Past
 months move unchanged into `log-archive-YYYY-MM.md` once this file grows past a
 screen.
 
+## [2026-12-16] Record
+
+`evals/general-purpose-agent-vs-pipeline.md`: framed as hypothesis H1 (a general-purpose harness with the right tools and context matches a custom system) against H0, with the jury criteria as the test. Verdict: neither rejected nor confirmed. The workflow nature of the pipeline no longer limits the claim, since a harness can generate or run a workflow, but that was not tested.
+
 ## [2026-12-15] Record
 
 `evals/general-purpose-agent-vs-pipeline.md`: the claim "build agents on a generic harness, quality sits in tools and context" tested with four more arms on episode 361's window. Skills without tools (Sonnet in context) lost 18 of 18 to the pipeline (Opus judge) and cost $1.39 to $1.58 a run. Tools with a thin instruction lost 18 of 18 (Opus) and 17 of 18 (GPT) because Claude cut the plan to 6 to 12 articles. With the production config, history block, length parity and a firm instruction (684 lines of custom code, $0.146 to $0.177 and about three minutes a run, 14 to 19 of the pipeline's 23 articles chosen, 18 articles common to all three runs) the agent won 4 (Opus), 3 (Opus told the word counts) and 2 (GPT) of 18. A control that composed from the pipeline's exact selection still lost 16 of 18 (Opus) and 11 to 12 of 18 (GPT), mainly on listenability; the compose port lacks research snippets and previously-covered context that are not stored. The dedup gate excluding nothing in v2 was a model-version difference (jev-1.13 in episode 361, liquid/d1.3-ultra now), not a bug.

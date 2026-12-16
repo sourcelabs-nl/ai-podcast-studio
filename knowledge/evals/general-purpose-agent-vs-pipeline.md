@@ -46,15 +46,23 @@ generated:
 
 ## Hypothesis
 
-Claim under test: build agents on a generic harness instead of a bespoke one for
-each agent, because quality sits in tools and context, not in the harness. For
-this project that means a general-purpose harness such as Claude Code, given the
-right tools and context, can produce the daily episode, so the pipeline's own
-harness is unnecessary. The claim was tested on the script, the part that carries
-editorial judgement: selecting from the raw articles, skipping what recent
-episodes covered, and writing the interview. Fetching, TTS and publishing were out
-of scope. The pipeline is a workflow, not an open agent task, so the result says
-nothing about agents with an open path.
+H1: a general-purpose agent harness given the right tools and context produces
+output of the same quality as a fully custom-built system. H0: the custom system
+produces better output. "Same quality" means the harness wins roughly as many of
+the blind pairwise judgements (Opus and GPT juries, 18 comparisons each) as the
+custom system; the attention score is a second measure and cost a secondary one.
+The faster development a generic harness would allow is what makes the question
+worth answering.
+
+The custom system under test is the episode pipeline, tested on the script, the
+part that carries editorial judgement: selecting from the raw articles, skipping
+what recent episodes covered, and writing the interview. Fetching, TTS and
+publishing were out of scope. That the pipeline is a workflow does not narrow
+the hypothesis: a general-purpose harness can also generate or run a
+deterministic workflow when told to (Claude Code workflows, for example). That
+was not tested here: in arm B v2 and the control the steps are our tools, not a
+workflow the harness wrote. H0 cannot be tested cleanly either, because the
+measured gap is between two compose steps, not between two harnesses.
 
 Size of the harness: the pipeline's agent package is 864 lines of 25,511 lines of
 Kotlin (about 3 percent); the ported domain files (scoring, dedup, gate, compose,
@@ -265,6 +273,9 @@ both orders.
 
 ## Conclusions
 
+- **Verdict: H1 neither rejected nor confirmed.** The harness itself showed no
+  measurable effect; equal quality is not shown because the compose port is
+  incomplete.
 - **A general-purpose agent can do it: yes.** With a one-page brief and no code it
   produced a well-formed interview script in under two minutes, in the right tag
   format, at the target length, with the attention devices in place.
@@ -290,7 +301,7 @@ both orders.
   handling and retries are generic; the domain tools and context still have to be
   built.
 - Limits: one news day, three runs per variant, LLM judges only (position, family
-  and length bias), a workflow task, an incomplete compose port, and an
+  and length bias), a workflow task (workflow generation by the harness untested), an incomplete compose port, and an
   orchestrator (Sonnet) that differs from the tool model (DeepSeek).
 - Open: rerun on two or three new news days, simultaneous with the pipeline, with
   research and history in the compose tool; a blind listening test with people.
