@@ -102,6 +102,13 @@ object InworldScriptPostProcessor {
     private val INSTRUCTION_CONTENT = Regex("[A-Za-z][A-Za-z ,'-]*")
 
     /**
+     * A `[laugh]` that opens a sentence, optionally behind delivery instructions, with words after it.
+     * The engine renders it as a laugh before anything funny has been said, which listeners hear as
+     * forced and unnatural. A laugh after the funny words, or as the last thing in a turn, is kept.
+     */
+    private val SENTENCE_OPENING_LAUGH = Regex("(?m)(^|[.!?\u2026][\"')]*[ \\t]+)((?:\\[[^\\[\\]]*][ \\t]*)*)\\[laugh][ \\t]*(?=\\S)")
+
+    /**
      * @param retainSteeringInstructions keep bracketed delivery instructions, which only
      *   `inworld-tts-2` understands. Other models read them aloud, so they are stripped there.
      */
@@ -140,6 +147,9 @@ object InworldScriptPostProcessor {
                 else -> ""
             }
         }
+
+        // 7. Drop a laugh that opens a sentence
+        result = SENTENCE_OPENING_LAUGH.replace(result, "$1$2")
 
         // Clean up any resulting double spaces or blank lines
         result = result.replace(Regex(" {2,}"), " ")

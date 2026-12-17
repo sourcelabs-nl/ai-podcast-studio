@@ -45,7 +45,7 @@ class InworldTtsProvider(
 
         private val CORE_GUIDELINES = $$"""
             |The TTS engine supports rich expressiveness markup:
-            |- Non-verbal tags: [sigh], [laugh], [breathe], [cough], [clear throat], [yawn] — use sparingly for natural effect. Spell them exactly as written; an unrecognised name is read as a delivery instruction instead of a sound
+            |- Non-verbal tags: [sigh], [laugh], [breathe], [cough], [clear throat], [yawn] — use sparingly for natural effect. NEVER open a sentence or a turn with [laugh]: a laugh before any words sounds forced. Put it right after the funny words, before the closing punctuation ("that is absurd [laugh].") or as the last thing in a turn. Spell them exactly as written; an unrecognised name is read as a delivery instruction instead of a sound
             |- Emphasis: use *word* (single asterisks) for stressed words, or write a whole word or a single syllable in CAPS for stronger stress (e.g. "that is ABSOLUTELY right", "AbsoLUTEly"). NEVER use **double asterisks** — the TTS engine will read the asterisk characters aloud
             |- Pacing: use ellipsis (...) for trailing pauses, exclamation marks for excitement
             |- Deliberate pauses: for a beat between segments use an SSML break tag such as <break time="1s" />. Use at most a handful per script (the engine honours 20 per request, each at most 10 seconds), and do not put one at a paragraph break, where the pause already exists

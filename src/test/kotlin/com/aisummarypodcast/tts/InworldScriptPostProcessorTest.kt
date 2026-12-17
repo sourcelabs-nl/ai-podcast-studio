@@ -59,8 +59,8 @@ class InworldScriptPostProcessorTest {
     fun `preserves all documented sound names`() {
         val tags = listOf("[sigh]", "[laugh]", "[breathe]", "[cough]", "[clear throat]", "[yawn]")
         for (tag in tags) {
-            val result = InworldScriptPostProcessor.process("$tag Hello.")
-            assertEquals("$tag Hello.", result, "Tag $tag should be preserved")
+            val result = InworldScriptPostProcessor.process("Hello there $tag.")
+            assertEquals("Hello there $tag.", result, "Tag $tag should be preserved")
         }
     }
 
@@ -69,8 +69,8 @@ class InworldScriptPostProcessorTest {
         // Episode 207 shipped [laughs] and [chuckles]. Neither is a documented name, so both became
         // steering instructions: instead of one laugh, the whole turn was read laughing, and the
         // direction was re-emitted onto every later chunk of that turn.
-        assertEquals("[laugh] Right, because why not.", InworldScriptPostProcessor.process("[laughs] Right, because why not.", retainSteeringInstructions = true))
-        assertEquals("[laugh] Included, and that's why.", InworldScriptPostProcessor.process("[chuckles] Included, and that's why.", retainSteeringInstructions = true))
+        assertEquals("Right, because why not [laugh].", InworldScriptPostProcessor.process("Right, because why not [laughs].", retainSteeringInstructions = true))
+        assertEquals("Included, and that's why [laugh].", InworldScriptPostProcessor.process("Included, and that's why [chuckles].", retainSteeringInstructions = true))
     }
 
     @Test
@@ -94,7 +94,7 @@ class InworldScriptPostProcessorTest {
         // The distinction that matters: a sound survives on every model, while an instruction is
         // stripped on the models that would read it out loud instead of acting on it.
         assertFalse(InworldScriptPostProcessor.isSteeringInstruction("laughs"))
-        assertEquals("[laugh] Right, because why not.", InworldScriptPostProcessor.process("[laughs] Right, because why not."))
+        assertEquals("Right, because why not [laugh].", InworldScriptPostProcessor.process("Right, because why not [laughs]."))
         assertEquals("Right, because why not.", InworldScriptPostProcessor.process("[amused] Right, because why not."))
     }
 
@@ -269,9 +269,9 @@ class InworldScriptPostProcessorTest {
 
     @Test
     fun `sound tags are unaffected by the suppression rule`() {
-        val result = InworldScriptPostProcessor.process("[sigh] Well. [laugh] Fine.", retainSteeringInstructions = true)
+        val result = InworldScriptPostProcessor.process("[sigh] Well, fine [laugh].", retainSteeringInstructions = true)
 
-        assertEquals("[sigh] Well. [laugh] Fine.", result)
+        assertEquals("[sigh] Well, fine [laugh].", result)
     }
 
     @Test
@@ -321,5 +321,37 @@ class InworldScriptPostProcessorTest {
         val result = InworldScriptPostProcessor.process("[deadpan] Words.", retainSteeringInstructions = false)
 
         assertEquals("Words.", result)
+    }
+
+    @Test
+    fun `drops a laugh that opens a turn`() {
+        // A laugh before any words sounds forced: the listener hears laughter before anything funny.
+        assertEquals("Right, because why not.", InworldScriptPostProcessor.process("[laugh] Right, because why not."))
+        assertEquals("Right, because why not.", InworldScriptPostProcessor.process("[laughs] Right, because why not."))
+    }
+
+    @Test
+    fun `drops a laugh that opens a later sentence`() {
+        assertEquals("That shipped. Anyway, next story.", InworldScriptPostProcessor.process("That shipped. [laugh] Anyway, next story."))
+        assertEquals("Really? Yes.", InworldScriptPostProcessor.process("Really? [laugh] Yes."))
+    }
+
+    @Test
+    fun `drops a laugh behind a leading delivery instruction but keeps the instruction`() {
+        assertEquals(
+            "[warm and playful] Okay, fair.",
+            InworldScriptPostProcessor.process("[warm and playful] [laugh] Okay, fair.", retainSteeringInstructions = true)
+        )
+    }
+
+    @Test
+    fun `keeps a laugh inside a sentence or at the end of a turn`() {
+        assertEquals("That is absurd [laugh], honestly.", InworldScriptPostProcessor.process("That is absurd [laugh], honestly."))
+        assertEquals("That is absurd. [laugh]", InworldScriptPostProcessor.process("That is absurd. [laugh]"))
+    }
+
+    @Test
+    fun `keeps other sound tags at the start of a sentence`() {
+        assertEquals("[sigh] Well. [breathe] Fine.", InworldScriptPostProcessor.process("[sigh] Well. [breathe] Fine."))
     }
 }

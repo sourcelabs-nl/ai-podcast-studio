@@ -387,9 +387,9 @@ class InworldTtsProviderTest {
     fun `keeps a sound tag on the opening of the script`() = runTest {
         val calls = recordCalls()
 
-        provider.generate(request("[laugh] Welcome back."))
+        provider.generate(request("[sigh] Welcome back."))
 
-        assertEquals(setOf("[laugh] Welcome back."), calls.keys)
+        assertEquals(setOf("[sigh] Welcome back."), calls.keys)
     }
 
     @Test
@@ -762,5 +762,12 @@ class InworldTtsProviderTest {
         assertTrue(guidelines.contains("[sigh]"), "Missing core guidelines")
         assertTrue(guidelines.contains("filler words"), "Missing casual style addition")
         assertTrue(guidelines.contains("- LLaMA → /ˈlɑːmə/"), "Missing pronunciation entry")
+    }
+
+    @Test
+    fun `guidelines forbid opening a sentence with a laugh`() {
+        val guidelines = provider.scriptGuidelines(PodcastStyle.INTERVIEW)
+
+        assertTrue(guidelines.contains("NEVER open a sentence or a turn with [laugh]"))
     }
 }
