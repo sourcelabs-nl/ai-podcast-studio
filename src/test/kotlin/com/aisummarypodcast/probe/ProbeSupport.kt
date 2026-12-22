@@ -8,6 +8,10 @@ import org.springframework.ai.chat.prompt.ChatOptions
 import org.springframework.ai.chat.prompt.Prompt
 import org.springframework.ai.openai.OpenAiChatModel
 import java.io.File
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -65,6 +69,13 @@ object ProbeEnvironment {
         System.getenv("OPENROUTER_API_KEY")?.takeIf { it.isNotBlank() }
             ?: File(".envrc").takeIf { it.exists() }?.readLines()?.firstNotNullOfOrNull { keyLine.find(it)?.groupValues?.get(1) }
             ?: error("OPENROUTER_API_KEY is neither set nor in .envrc")
+
+    /** Stops with the reason: the scorer logs and skips a refused call, which would surface as an empty result. */
+    fun requireValidKey() {
+        val request = HttpRequest.newBuilder(URI("https://openrouter.ai/api/v1/key")).header("Authorization", "Bearer ${openRouterKey()}").build()
+        val status = HttpClient.newHttpClient().use { it.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() }
+        check(status == 200) { "OpenRouter refuses OPENROUTER_API_KEY (HTTP $status). Renew it in .envrc before running the probe." }
+    }
 
     fun openRouterModel(timeout: Duration = Duration.ofMinutes(5)): OpenAiChatModel {
         val config = ProviderConfig("https://openrouter.ai/api", openRouterKey())

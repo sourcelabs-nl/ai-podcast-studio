@@ -78,7 +78,7 @@ class EpisodeRecapGenerator(
 
 
             Candidate topics (some may NOT actually be discussed in the script):
-            $labelList
+            ${UntrustedContent.delimit(labelList)}
 
             Naturally reference the discussed topics in your summary where relevant. Then, after the summary, append a metadata block listing ONLY the candidate topics above that are genuinely discussed in the script (a topic counts as discussed only if the script talks about it, not merely if it sounds related). Use the EXACT labels above, do not rename or rephrase them. Omit any candidate the script does not discuss.
 
@@ -92,7 +92,7 @@ class EpisodeRecapGenerator(
             Summarize the following podcast episode script in 2-3 sentences. Focus on the main topics and key points discussed. Write direct, concise statements without any preamble, meta-commentary, or introductory phrases like "In this episode" or "The podcast covered".$topicContext
 
             Episode script:
-            $scriptText
+            ${UntrustedContent.delimit(scriptText)}
         """.trimIndent()
     }
 }

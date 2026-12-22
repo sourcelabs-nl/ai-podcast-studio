@@ -30,6 +30,7 @@ class PageFetcher(private val urlGuard: UrlGuard) {
                 // Checked below instead: Jsoup would also refuse a redirect for its content type.
                 .ignoreContentType(true)
                 .execute()
+            urlGuard.recheck(current)
             cookiesByHost.getOrPut(current.host.orEmpty()) { mutableMapOf() }.putAll(response.cookies())
             if (response.statusCode() !in 300..399) {
                 requireText(response, current)

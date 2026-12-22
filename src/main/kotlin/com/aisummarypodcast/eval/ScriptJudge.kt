@@ -5,6 +5,7 @@ import com.aisummarypodcast.llm.ChatClientFactory
 import com.aisummarypodcast.llm.CostEstimator
 import com.aisummarypodcast.llm.ResolvedModel
 import com.aisummarypodcast.llm.TokenUsage
+import com.aisummarypodcast.llm.UntrustedContent
 import com.aisummarypodcast.llm.withRoutingAndReasoning
 import com.aisummarypodcast.tts.DialogueScriptParser
 import io.github.resilience4j.kotlin.retry.executeSuspendFunction
@@ -146,7 +147,7 @@ class ScriptJudge(
         than the nearest thing you can find.
 
         Script:
-        ${numberedTurns.joinToString("\n")}
+        ${UntrustedContent.delimit(numberedTurns.joinToString("\n"))}
 
         Respond with a JSON object containing:
         - "promises": array of { "promiseTurn": integer, "payoffTurn": integer or null }

@@ -588,6 +588,19 @@ $categoryTags
     }
 
     @Test
+    fun `a feed whose host resolves to an internal address after the request is discarded`() {
+        serveRss(narroReplyXml)
+        val props = mockk<AppProperties>()
+        every { props.source } returns SourceProperties(deepFetch = DeepFetchProperties(enabled = false))
+        val guard = mockk<UrlGuard>()
+        every { guard.check(any()) } answers { java.net.URI(firstArg<String>()) }
+        every { guard.recheck(any()) } throws BlockedUrlException("URL points to a local or private network address")
+        val guarded = RssFeedFetcher(contentFetcher, ContentExtractor(), guard, props, RestClient.builder())
+
+        assertThrows<BlockedUrlException> { guarded.fetch("http://localhost:$port/feed", "src-1", null) }
+    }
+
+    @Test
     fun `redirect the guard refuses is not followed`() {
         var movedHits = 0
         server.createContext("/feed") { exchange ->
@@ -604,6 +617,7 @@ $categoryTags
         every { props.source } returns SourceProperties(deepFetch = DeepFetchProperties(enabled = false))
         val guard = mockk<UrlGuard>()
         every { guard.check(any()) } answers { java.net.URI(firstArg<String>()) }
+        every { guard.recheck(any()) } returns Unit
         every { guard.checkRedirect(any(), any()) } throws BlockedUrlException("URL points to a local or private network address")
         val guarded = RssFeedFetcher(contentFetcher, ContentExtractor(), guard, props, RestClient.builder())
 

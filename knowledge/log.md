@@ -7,7 +7,7 @@ screen.
 
 ## [2026-12-22] Record
 
-`security/attack-catalogue.md`: rows J1, H1 to H4, O1 and M6 fixed, J9 and M2 partly, each with the test that reproduces it. Open: prompt-level defences (P1, P4, P10 of the checklist), DNS rebinding, and the unauthenticated API on all interfaces. Prompt-level effects are still unmeasured: the injection probe has no completed run.
+`security/attack-catalogue.md`: fixed with a reproducing test: J1 including DNS rebinding, H1 to H4, O1, M2, M6 and J7; J9 partly. P1 and P4 have a system message and delimited blocks, J10 is reduced to this machine. Not measured: what the prompt defences do to attack success, because the probe's OpenRouter key has expired.
 
 ## [2026-12-19] Record
 

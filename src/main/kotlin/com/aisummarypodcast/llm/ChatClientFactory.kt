@@ -38,7 +38,7 @@ class ChatClientFactory(
         useCache: Boolean = true,
         attribution: LlmCallAttribution = LlmCallAttribution.NONE
     ): ChatClient {
-        return ChatClient.builder(buildCachingModel(userId, resolvedModel, useCache, attribution)).build()
+        return ChatClient.builder(buildModel(userId, resolvedModel, useCache, attribution)).build()
     }
 
     /**
@@ -50,7 +50,7 @@ class ChatClientFactory(
         resolvedModel: ResolvedModel,
         useCache: Boolean = true,
         attribution: LlmCallAttribution = LlmCallAttribution.NONE
-    ): ChatModel = buildCachingModel(userId, resolvedModel, useCache, attribution)
+    ): ChatModel = buildModel(userId, resolvedModel, useCache, attribution)
 
     /**
      * Request timeout for [stage]. Only composition needs a long ceiling, having been observed
@@ -59,12 +59,12 @@ class ChatClientFactory(
      */
     internal fun timeoutFor(stage: PipelineStage): Duration = stage.timeout(appProperties.llm.timeouts)
 
-    private fun buildCachingModel(
+    private fun buildModel(
         userId: String,
         resolvedModel: ResolvedModel,
         useCache: Boolean,
         attribution: LlmCallAttribution
-    ): CachingChatModel {
+    ): ChatModel {
         val config = providerConfigService.resolveConfig(userId, ApiKeyCategory.LLM, resolvedModel.provider)
             ?: throw IllegalStateException(
                 "No provider config available for provider '${resolvedModel.provider}'. " +
@@ -76,10 +76,11 @@ class ChatClientFactory(
             .openAiClient(buildOpenAiClient(config, timeout))
             .openAiClientAsync(buildOpenAiClientAsync(config, timeout))
             .build()
-        return CachingChatModel(
+        val recording = CachingChatModel(
             chatModel, llmCacheRepository, resolvedModel, llmCallLogService, useCache, attribution,
             generationStatsTracker(resolvedModel, config)
         )
+        return GuardedChatModel(recording)
     }
 
     /** Only OpenRouter reports per-request generation stats, and only a configured key can ask for them. */

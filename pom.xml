@@ -16,6 +16,8 @@
 	<properties>
 		<java.version>25</java.version>
 		<kotlin.version>2.4.0</kotlin.version>
+		<!-- Fixes CVE-2026-118028. Remove once the Spring Boot parent manages this version or a later one. -->
+		<tomcat.version>11.0.29</tomcat.version>
 		<spring-ai.version>2.1.0</spring-ai.version>
 		<resilience4j.version>2.4.0</resilience4j.version>
 		<spring-ai-agent.version>0.8.0</spring-ai-agent.version>
@@ -100,7 +102,7 @@
 		<dependency>
 			<groupId>org.jsoup</groupId>
 			<artifactId>jsoup</artifactId>
-			<version>1.18.3</version>
+			<version>1.23.2</version>
 		</dependency>
 		<dependency>
 			<groupId>io.netty</groupId>
@@ -190,6 +192,12 @@
 			<version>${spring-ai-agent.version}</version>
 			<scope>test</scope>
 		</dependency>
+		<dependency>
+			<groupId>com.tngtech.archunit</groupId>
+			<artifactId>archunit</artifactId>
+			<version>1.5.1</version>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>
@@ -202,6 +210,11 @@
 				<configuration>
 					<jvmArguments>--enable-native-access=ALL-UNNAMED</jvmArguments>
 				</configuration>
+			</plugin>
+			<!-- Writes META-INF/sbom/application.cdx.json; configured by the Spring Boot parent. -->
+			<plugin>
+				<groupId>org.cyclonedx</groupId>
+				<artifactId>cyclonedx-maven-plugin</artifactId>
 			</plugin>
 			<plugin>
 				<groupId>org.jetbrains.kotlin</groupId>

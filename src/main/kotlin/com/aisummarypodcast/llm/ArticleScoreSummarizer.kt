@@ -276,7 +276,7 @@ class ArticleScoreSummarizer(
 
             Topic of interest: $topicOfInterest$subtopicBlock
 
-            $contentBlock
+            ${UntrustedContent.delimit(contentBlock)}
 
             Respond with a JSON object containing:
             $schemaLines

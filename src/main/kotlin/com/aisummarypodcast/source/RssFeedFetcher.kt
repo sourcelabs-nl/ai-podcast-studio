@@ -153,6 +153,7 @@ class RssFeedFetcher(
                 .header(HttpHeaders.USER_AGENT, PageFetcher.USER_AGENT)
                 .retrieve()
                 .toEntity(ByteArray::class.java)
+            urlGuard.recheck(current)
 
             if (!response.statusCode.is3xxRedirection) {
                 val body = response.body ?: ByteArray(0)

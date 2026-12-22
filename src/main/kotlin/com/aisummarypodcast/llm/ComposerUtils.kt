@@ -39,13 +39,13 @@ fun buildArticleSummaryBlock(
     }
 
     return groupedByFollowUp.entries.joinToString("\n\n") { (context, articlePairs) ->
-        val header = context?.let { "[FOLLOW-UP: $it]\n" } ?: ""
+        val header = context?.let { "[FOLLOW-UP: ${UntrustedContent.neutralise(it)}]\n" } ?: ""
         val block = articlePairs.joinToString("\n\n") { (index, article) ->
             val source = extractDomain(article.url)
             val authorSuffix = article.author?.let { ", by $it" } ?: ""
             val subtopicTag = article.id?.let { articleSubtopics[it] }?.let { " [subtopic: $it]" } ?: ""
             val content = resolveArticleContent(article, useFullBody)
-            "${index + 1}. [$source$authorSuffix]$subtopicTag ${article.title}\n$content"
+            "${index + 1}.$subtopicTag\n" + UntrustedContent.delimit("[$source$authorSuffix] ${article.title}\n$content")
         }
         "$header$block"
     }
@@ -148,7 +148,7 @@ fun buildTtsGuidelinesBlock(ttsScriptGuidelines: String): String =
 
 fun buildTopicOrderBlock(topicLabels: List<String>): String {
     if (topicLabels.isEmpty()) return ""
-    val labelList = topicLabels.joinToString("\n") { "- $it" }
+    val labelList = UntrustedContent.delimit(topicLabels.joinToString("\n") { "- $it" })
     return """
 
             Topic ordering metadata:
@@ -210,8 +210,9 @@ fun buildResearchDataBlock(research: PreComposeResearch): String = buildString {
     if (research.sources.isNotEmpty()) {
         append("\n\n            Background research (web search results gathered for this episode):")
         research.sources.forEachIndexed { index, source ->
-            append("\n            ${index + 1}. ${source.title} (${extractDomain(source.url)}, ${source.url})")
-            append("\n            ${source.snippet.replace(WHITESPACE_RUN, " ").trim()}")
+            val snippet = source.snippet.replace(WHITESPACE_RUN, " ").trim()
+            append("\n            ${index + 1}.\n")
+            append(UntrustedContent.delimit("${source.title} (${extractDomain(source.url)}, ${source.url})\n$snippet"))
         }
     }
     if (research.history.isNotEmpty()) {
@@ -219,7 +220,8 @@ fun buildResearchDataBlock(research: PreComposeResearch): String = buildString {
         for (match in research.history) {
             val marker = if (match.isFocusEpisode) " [focus episode]" else ""
             val topics = match.topics.ifBlank { "(none recorded)" }
-            append("\n            - ${match.generatedAt}$marker: topics $topics. ${match.recapSnippet}")
+            append("\n            - ${match.generatedAt}$marker:\n")
+            append(UntrustedContent.delimit("topics $topics. ${match.recapSnippet}"))
         }
     }
 }

@@ -5,6 +5,7 @@ import com.aisummarypodcast.llm.LlmCallAttribution
 import com.aisummarypodcast.llm.ModelResolver
 import com.aisummarypodcast.llm.PipelineStage
 import com.aisummarypodcast.llm.RESEARCH_AGENT_STAGE
+import com.aisummarypodcast.llm.UntrustedContent
 import com.aisummarypodcast.llm.withRoutingAndReasoning
 import com.aisummarypodcast.research.ResearchRequest
 import com.aisummarypodcast.research.ResearchService
@@ -75,7 +76,7 @@ class AgentWebResearch(
 
     internal fun buildPrompt(request: ResearchRequest): String =
         "Podcast topic: ${request.podcast.topic}\nSubjects of today's episode:\n" +
-            request.subjects.joinToString("\n") { "- $it" }
+            UntrustedContent.delimit(request.subjects.joinToString("\n") { "- $it" })
 
     private companion object {
         const val INSTRUCTIONS =

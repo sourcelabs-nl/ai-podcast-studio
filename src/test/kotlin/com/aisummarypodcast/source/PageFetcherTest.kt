@@ -141,9 +141,19 @@ class PageFetcherTest {
     }
 
     @Test
+    fun `discards a page whose host resolves to an internal address after the request`() {
+        val guard = mockk<UrlGuard>()
+        every { guard.check(any()) } answers { URI(firstArg<String>()) }
+        every { guard.recheck(any()) } throws BlockedUrlException("URL points to a local or private network address")
+
+        assertThrows<BlockedUrlException> { PageFetcher(guard).fetch("http://localhost:$port/internal", 5_000) }
+    }
+
+    @Test
     fun `does not follow a redirect the guard refuses`() {
         val guard = mockk<UrlGuard>()
         every { guard.check(any()) } answers { URI(firstArg<String>()) }
+        every { guard.recheck(any()) } returns Unit
         every { guard.checkRedirect(any(), any()) } throws BlockedUrlException("URL points to a local or private network address")
 
         assertThrows<BlockedUrlException> { PageFetcher(guard).fetch("http://localhost:$port/start", 5_000) }

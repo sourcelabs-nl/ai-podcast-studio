@@ -196,7 +196,7 @@ class BriefingComposerTest {
         val podcast = Podcast(id = "p1", userId = "u1", name = "Tech", topic = "tech", language = "en")
         val prompt = composer.buildPrompt(sampleArticles, podcast, ComposeContext(research = PreComposeResearch(history = listOf(focusMatch))))
         assertTrue(prompt.contains("Previously covered (past episodes"))
-        assertTrue(prompt.contains("2026-09-21 [focus episode]: topics Claude Opus 5.5. A deep dive into Opus 5.5."))
+        assertTrue(prompt.contains("2026-09-21 [focus episode]:\n${UntrustedContent.delimit("topics Claude Opus 5.5. A deep dive into Opus 5.5.")}"))
         assertTrue(prompt.contains("PREVIOUSLY COVERED:"))
         assertFalse(prompt.contains("searchPastEpisodes"))
     }
@@ -216,8 +216,8 @@ class BriefingComposerTest {
         val prompt = composer.buildPrompt(sampleArticles, podcast, ComposeContext(research = sampleResearch))
         assertTrue(prompt.contains("DEEP DIVE"), "Expected DEEP DIVE directive in prompt")
         assertTrue(prompt.contains("Background research (web search results"))
-        assertTrue(prompt.contains("1. Experts weigh in on o5 (news.example.com, https://news.example.com/o5)"))
-        assertTrue(prompt.contains("Researchers call it a step change."))
+        val source = "Experts weigh in on o5 (news.example.com, https://news.example.com/o5)\nResearchers call it a step change."
+        assertTrue(prompt.contains("1.\n${UntrustedContent.delimit(source)}"))
         assertFalse(prompt.contains("webSearch"))
     }
 

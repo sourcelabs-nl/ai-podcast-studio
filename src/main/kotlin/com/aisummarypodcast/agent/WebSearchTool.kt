@@ -1,5 +1,6 @@
 package com.aisummarypodcast.agent
 
+import com.aisummarypodcast.llm.UntrustedContent
 import com.aisummarypodcast.research.BackgroundSource
 import com.aisummarypodcast.research.RESULTS_PER_QUERY
 import com.aisummarypodcast.research.ResearchService
@@ -53,7 +54,9 @@ class WebSearchTool(
         }
         found += results.map { BackgroundSource(query = boundedQuery, title = it.title, url = it.url, snippet = it.content) }
         if (results.isEmpty()) return "No results."
-        return results.joinToString("\n\n") { "${it.title}\n${it.url}\n${it.content.take(SNIPPET_CHARS)}" }
+        return results.joinToString("\n\n") {
+            UntrustedContent.delimit("${it.title}\n${it.url}\n${it.content.take(SNIPPET_CHARS)}")
+        }
     }
 
     private fun stopIfCancelled() {

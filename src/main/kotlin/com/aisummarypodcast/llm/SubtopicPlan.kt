@@ -178,9 +178,9 @@ fun buildSubtopicPlanBlock(plan: SubtopicPlan, style: RapidFireStyle): String {
     val rapidBlock = if (plan.hasRapidFire) {
         val count = plan.rapidFireOrder.size
         val wordsPerItem = if (count > 0) plan.rapidFireWordBudget / count else 0
-        val itemLines = plan.rapidFireOrder.withIndex().joinToString("\n") { (idx, item) ->
-            "              ${idx + 1}. [${item.bucketName}] \"${item.label}\""
-        }
+        val itemLines = UntrustedContent.delimit(plan.rapidFireOrder.withIndex().joinToString("\n") { (idx, item) ->
+            "${idx + 1}. [${item.bucketName}] \"${item.label}\""
+        })
         """
 
             Rapid-fire tier (up to $count item${if (count == 1) "" else "s"}, total approximately ${plan.rapidFireWordBudget} words, ~${wordsPerItem} words per item, cover in this order):

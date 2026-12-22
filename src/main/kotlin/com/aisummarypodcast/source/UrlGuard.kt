@@ -17,8 +17,8 @@ class BlockedUrlException(message: String) : IllegalArgumentException(message)
  * Without this, a feed or page could make the application request its own machine, the local
  * network or a cloud metadata endpoint (SSRF).
  *
- * The host is resolved here and connected to again by the HTTP client, so a host that changes its
- * DNS answer in between is not stopped (DNS rebinding).
+ * The HTTP client resolves the host again when it connects, so a host could answer with a public
+ * address here and an internal one there (DNS rebinding). [recheck] covers that.
  */
 @Component
 class UrlGuard(appProperties: AppProperties) {
@@ -34,6 +34,17 @@ class UrlGuard(appProperties: AppProperties) {
             throw BlockedUrlException("URL points to a local or private network address")
         }
         return uri
+    }
+
+    /**
+     * Checks [uri] again once its response is in, before anything uses it. The JVM keeps a DNS answer
+     * for 30 seconds, and both HTTP clients resolve through that cache, so this sees the address the
+     * client connected to. An internal host may still receive one GET, but its answer is discarded.
+     * Not covered: a connection the client kept open to an internal host and reuses once the DNS answer
+     * is public again, since reuse involves no lookup.
+     */
+    fun recheck(uri: URI) {
+        check(uri.toString())
     }
 
     /** Checks the target of a redirect from [from], refusing a downgrade from https to http. */

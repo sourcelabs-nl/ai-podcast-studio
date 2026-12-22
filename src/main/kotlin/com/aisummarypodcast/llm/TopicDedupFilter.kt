@@ -5,6 +5,7 @@ import com.aisummarypodcast.store.Article
 import com.aisummarypodcast.store.CandidateOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.aisummarypodcast.util.UntrustedText
 import org.slf4j.LoggerFactory
 import org.springframework.ai.chat.model.ChatResponse
 import org.springframework.ai.openai.OpenAiChatOptions
@@ -35,6 +36,9 @@ private const val DEDUP_MAX_OUTPUT_TOKENS = 32000
 // entire post in the title field (observed up to ~5000 chars). Truncate so one outlier can't
 // dominate the prompt; the leading words are enough to recognise the topic.
 private const val HISTORICAL_TITLE_MAX_CHARS = 150
+
+/** Longest account of earlier coverage carried into the compose prompt. */
+private const val MAX_PREVIOUS_CONTEXT_CHARS = 500
 
 // Spring AI carries OpenAI's finish reason through as the enum's name, so a normal completion
 // reports "STOP" and a response cut off at maxTokens reports "LENGTH".
@@ -334,9 +338,9 @@ class TopicDedupFilter(
             log.warn("[Dedup] Response did not parse ({}) — attempting to salvage the complete clusters", e.message)
             null
         }
-        if (strict != null) return DedupResult(requireUsableClusters(strict.clusters))
+        if (strict != null) return DedupResult(bounded(requireUsableClusters(strict.clusters)))
 
-        val salvaged = requireUsableClusters(salvageClusters(raw))
+        val salvaged = bounded(requireUsableClusters(salvageClusters(raw)))
         val selected = selectArticles(salvaged, candidates).articles.size
         val required = appProperties.compose.maxArticles
         if (selected < required) {
@@ -350,6 +354,17 @@ class TopicDedupFilter(
             "the lost tail is beyond the compose cap of {} and cannot change the episode",
             salvaged.size, selected, required)
         return DedupResult(salvaged)
+    }
+
+    /**
+     * Topics and follow-up contexts are written by a model that read untrusted articles, and later
+     * prompts repeat them outside a block, so they are held to one line and a fixed length.
+     */
+    private fun bounded(clusters: List<DedupCluster>): List<DedupCluster> = clusters.map {
+        it.copy(
+            topic = UntrustedText.singleLine(it.topic, CoveredTopicsExtractor.MAX_LABEL_CHARS),
+            previousContext = it.previousContext?.let { context -> UntrustedText.singleLine(context, MAX_PREVIOUS_CONTEXT_CHARS) }
+        )
     }
 
     /**
@@ -553,7 +568,7 @@ class TopicDedupFilter(
     internal fun buildPrompt(candidates: List<Article>, history: EpisodeHistory): String {
         val historicalArticles = history.articles
         val candidateBlock = candidates.mapIndexed { _, article ->
-            "${article.id}. [${extractDomain(article.url)}] ${article.title}\n${article.summary ?: article.body}"
+            "${article.id}.\n" + UntrustedContent.delimit("[${extractDomain(article.url)}] ${article.title}\n${article.summary ?: article.body}")
         }.joinToString("\n\n")
 
         val historicalBlock = if (historicalArticles.isNotEmpty()) {
@@ -567,7 +582,7 @@ class TopicDedupFilter(
             """
 
             Historical articles from recent episodes:
-            $grouped
+            ${UntrustedContent.delimit(grouped)}
             """
         } else ""
 
@@ -579,7 +594,7 @@ class TopicDedupFilter(
             """
 
             Topics already covered in recent episodes:
-            $topics
+            ${UntrustedContent.delimit(topics)}
             """
         } else ""
 

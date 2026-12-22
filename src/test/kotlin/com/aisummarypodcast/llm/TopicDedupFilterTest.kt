@@ -56,8 +56,8 @@ class TopicDedupFilterTest {
 
         val prompt = filter.buildPrompt(candidates, EpisodeHistory.EMPTY)
 
-        assertTrue(prompt.contains("1. [example.com] GPT-5 Released"))
-        assertTrue(prompt.contains("2. [example.com] Claude 4 Announced"))
+        assertTrue(Regex("1\\.\n<untrusted-content id=\"\\w+\">\n\\[example.com] GPT-5 Released").containsMatchIn(prompt))
+        assertTrue(Regex("2\\.\n<untrusted-content id=\"\\w+\">\n\\[example.com] Claude 4 Announced").containsMatchIn(prompt))
     }
 
     @Test
@@ -82,7 +82,7 @@ class TopicDedupFilterTest {
 
         // The full 500-char title must not appear; it is truncated with an ellipsis.
         assertTrue(!prompt.contains(longTitle))
-        assertTrue(prompt.contains("X".repeat(150) + "…"))
+        assertTrue(prompt.contains("X".repeat(150) + "..."))
     }
 
     @Test

@@ -26,7 +26,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * script that passed validation, or throws.
  *
  * The agent's conversation keeps every turn, so a correction follows the rejected script it refers
- * to. The first call sends the compose prompt alone, with no system message.
+ * to. The first call sends the compose prompt alone, after the system message every request carries.
  */
 @Component
 class AgentScriptGenerator(

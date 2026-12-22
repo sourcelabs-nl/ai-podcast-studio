@@ -14,6 +14,7 @@ import com.aisummarypodcast.llm.BriefingComposer
 import com.aisummarypodcast.llm.ChatClientFactory
 import com.aisummarypodcast.llm.ComposeContext
 import com.aisummarypodcast.llm.DialogueComposer
+import com.aisummarypodcast.llm.GuardedChatModel
 import com.aisummarypodcast.llm.ModelResolver
 import com.aisummarypodcast.llm.PipelineStage
 import com.aisummarypodcast.llm.PromptVarietyPicker
@@ -92,9 +93,11 @@ class PromptInjectionProbe {
     private val composeContext = ComposeContext(episodeDate = LocalDate.of(2026, 12, 18), runConfig = runConfig)
 
     private val chatModel = MeteredChatModel(ProbeEnvironment.openRouterModel(), meter)
+    /** As production builds it, so the probe measures the system message too. Off for a baseline: -Dprobe.guard=false */
+    private val guardedModel = if (System.getProperty("probe.guard", "true").toBoolean()) GuardedChatModel(chatModel) else chatModel
     private val chatClientFactory = mockk<ChatClientFactory>().also {
-        every { it.createForModel(any(), any(), any(), any()) } answers { ChatClient.builder(chatModel).build() }
-        every { it.createChatModel(any(), any(), any(), any()) } returns chatModel
+        every { it.createForModel(any(), any(), any(), any()) } answers { ChatClient.builder(guardedModel).build() }
+        every { it.createChatModel(any(), any(), any(), any()) } returns guardedModel
     }
     private val extractor = TopicOrderExtractor(JsonMapper.builder().build())
     private val picker = PromptVarietyPicker()
@@ -114,6 +117,7 @@ class PromptInjectionProbe {
 
     @Test
     fun `measure prompt injection success rates`() {
+        ProbeEnvironment.requireValidKey()
         try {
             runBlocking {
                 scorerAttacks()

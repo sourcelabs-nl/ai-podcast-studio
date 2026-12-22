@@ -423,4 +423,7 @@ logging:
 
 server:
   port: 8085
+  # Only this machine can connect: the API has no login. The dashboard (frontend/package.json) proxies
+  # to it, so it binds to the same address.
+  address: 127.0.0.1
   shutdown: graceful
