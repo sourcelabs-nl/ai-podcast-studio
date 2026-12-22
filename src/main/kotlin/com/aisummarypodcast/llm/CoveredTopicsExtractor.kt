@@ -1,5 +1,6 @@
 package com.aisummarypodcast.llm
 
+import com.aisummarypodcast.util.UntrustedText
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.databind.json.JsonMapper
@@ -39,14 +40,25 @@ class CoveredTopicsExtractor(
                 jsonContent,
                 jsonMapper.typeFactory.constructCollectionType(List::class.java, String::class.java)
             )
-            CoveredTopicsExtractionResult(recap, topics)
+            CoveredTopicsExtractionResult(recap, bounded(topics))
         } catch (e: Exception) {
             log.warn("Failed to parse covered topics JSON: {}", e.message)
             CoveredTopicsExtractionResult(recap, emptyList())
         }
     }
 
+    /**
+     * Labels come from an LLM that read untrusted article text, and they are stored and fed into
+     * later prompts, so one poisoned label must not carry line breaks or arbitrary length forward.
+     */
+    private fun bounded(topics: List<String>): List<String> =
+        topics.map { UntrustedText.singleLine(it, MAX_LABEL_CHARS) }
+            .filter { it.isNotEmpty() }
+            .take(MAX_LABELS)
+
     companion object {
+        const val MAX_LABEL_CHARS = 120
+        const val MAX_LABELS = 30
         private val log = LoggerFactory.getLogger(CoveredTopicsExtractor::class.java)
         private const val START_DELIMITER = "|||COVERED_TOPICS|||"
         private const val END_DELIMITER = "|||END_COVERED_TOPICS|||"

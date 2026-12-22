@@ -1,21 +1,20 @@
 package com.aisummarypodcast.source
 
 import com.aisummarypodcast.store.Post
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
 @Component
-class WebsiteFetcher(private val contentExtractor: ContentExtractor) {
+class WebsiteFetcher(
+    private val contentExtractor: ContentExtractor,
+    private val pageFetcher: PageFetcher
+) {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun fetch(url: String, sourceId: String): Post? {
-        val document = Jsoup.connect(url)
-            .userAgent("AiSummaryPodcast/1.0")
-            .timeout(30_000)
-            .get()
+        val document = pageFetcher.fetch(url, TIMEOUT_MS)
 
         val title = document.title()
         val body = contentExtractor.extract(document)
@@ -41,4 +40,8 @@ class WebsiteFetcher(private val contentExtractor: ContentExtractor) {
     internal fun extractAuthor(document: Document): String? =
         document.selectFirst("meta[name=author]")?.attr("content")?.takeIf { it.isNotBlank() }
             ?: document.selectFirst("meta[property=article:author]")?.attr("content")?.takeIf { it.isNotBlank() }
+
+    private companion object {
+        const val TIMEOUT_MS = 30_000
+    }
 }

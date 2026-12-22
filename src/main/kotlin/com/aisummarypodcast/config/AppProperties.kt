@@ -1,6 +1,7 @@
 package com.aisummarypodcast.config
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.util.unit.DataSize
 import java.time.Duration
 
 @ConfigurationProperties(prefix = "app")
@@ -308,7 +309,16 @@ data class SourceProperties(
     // Wait before the single retry of a fetch that failed on a dropped connection (reset, refused,
     // closed). Such failures are usually gone within seconds, and without the retry one counted
     // toward backoff and could hold up an episode waiting for the source.
-    val connectionRetryDelay: Duration = Duration.ofSeconds(3)
+    val connectionRetryDelay: Duration = Duration.ofSeconds(3),
+    // Fetching hosts that resolve to loopback, private or link-local addresses is refused, so a feed
+    // or page cannot make the application request its own machine or network. Tests that run a
+    // local server, or a deployment with a source on its own network, set this to true.
+    val allowPrivateAddresses: Boolean = false,
+    // Longest article body stored, in characters. Longer bodies are truncated before storing.
+    val maxBodyChars: Int = 50_000,
+    // Largest feed response read. A larger one fails the poll, so an endless response cannot fill
+    // the heap. Web pages have their own limit: Jsoup reads at most 2 MB.
+    val maxFeedSize: DataSize = DataSize.ofMegabytes(20)
 )
 
 /**

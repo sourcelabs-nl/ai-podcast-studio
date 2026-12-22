@@ -1,5 +1,8 @@
 package com.aisummarypodcast.source
 
+import org.springframework.web.client.ResourceAccessException
+import java.net.ConnectException
+import java.net.http.HttpConnectTimeoutException
 import com.aisummarypodcast.api.UnprocessableRequestException
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.openBreakerFor
@@ -261,13 +264,24 @@ class SourceServiceTest {
     }
 
     @Test
+    fun `validateUrl reports a feed that times out as unreachable`() {
+        every { rssFeedFetcher.fetch("https://slow.com/feed", "validation", null, null, deepFetch = false) } throws
+            ResourceAccessException("I/O error", HttpConnectTimeoutException("HTTP connect timed out"))
+
+        val ex = assertThrows<UnprocessableRequestException> {
+            service.validateUrl(SourceType.RSS, "https://slow.com/feed")
+        }
+        assertEquals("Could not reach URL", ex.message)
+    }
+
+    @Test
     fun `validateUrl throws for RSS source with fetch error`() {
-        every { rssFeedFetcher.fetch("https://bad.com/feed", "validation", null, null, deepFetch = false) } throws RuntimeException("Connection refused")
+        every { rssFeedFetcher.fetch("https://bad.com/feed", "validation", null, null, deepFetch = false) } throws ResourceAccessException("I/O error", ConnectException("Connection refused"))
 
         val ex = assertThrows<UnprocessableRequestException> {
             service.validateUrl(SourceType.RSS, "https://bad.com/feed")
         }
-        assertEquals("Could not reach URL: Connection refused", ex.message)
+        assertEquals("Could not reach URL", ex.message)
     }
 
     @Test
@@ -304,7 +318,7 @@ class SourceServiceTest {
         val ex = assertThrows<UnprocessableRequestException> {
             service.validateUrl(SourceType.WEBSITE, "https://bad.com")
         }
-        assertEquals("Could not fetch website at https://bad.com: timeout", ex.message)
+        assertEquals("Could not fetch website at https://bad.com", ex.message)
     }
 
     @Test

@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test
 class WebsiteFetcherTest {
 
     private val contentExtractor = mockk<ContentExtractor>()
-    private val fetcher = WebsiteFetcher(contentExtractor)
+    private val fetcher = WebsiteFetcher(contentExtractor, mockk())
 
     @Test
     fun `extractAuthor returns author from meta name tag`() {

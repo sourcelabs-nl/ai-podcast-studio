@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.util.unit.DataSize
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpServerErrorException
 import org.springframework.web.client.ResourceAccessException
@@ -30,13 +31,19 @@ class RssFeedFetcherTest {
 
     private val contentFetcher = mockk<ArticleContentFetcher>()
 
-    private fun buildFetcher(deepFetchEnabled: Boolean, feedReadTimeout: Duration = Duration.ofSeconds(30)): RssFeedFetcher {
+    private fun buildFetcher(
+        deepFetchEnabled: Boolean,
+        feedReadTimeout: Duration = Duration.ofSeconds(30),
+        maxFeedSize: DataSize = DataSize.ofMegabytes(20)
+    ): RssFeedFetcher {
         val props = mockk<AppProperties>()
         every { props.source } returns SourceProperties(
             deepFetch = DeepFetchProperties(enabled = deepFetchEnabled),
-            feedReadTimeout = feedReadTimeout
+            feedReadTimeout = feedReadTimeout,
+            allowPrivateAddresses = true,
+            maxFeedSize = maxFeedSize
         )
-        return RssFeedFetcher(contentFetcher, props, RestClient.builder())
+        return RssFeedFetcher(contentFetcher, ContentExtractor(), UrlGuard(props), props, RestClient.builder())
     }
 
     // Deep-fetch disabled so existing assertions exercise the raw feed body only.
@@ -512,7 +519,7 @@ $categoryTags
 
         fetcher.fetch("http://localhost:$port/feed", "src-1", null)
 
-        assertEquals(listOf(ArticleContentFetcher.USER_AGENT), agents)
+        assertEquals(listOf(PageFetcher.USER_AGENT), agents)
     }
 
     // Feeds commonly sit behind a redirect (http->https, moved paths). XmlReader(URL) followed them
@@ -535,6 +542,99 @@ $categoryTags
 
         assertEquals(1, results.size)
         assertEquals("Redirected feed body.", results[0].body)
+    }
+
+    @Test
+    fun `an endless feed response fails at the size limit`() {
+        server.createContext("/feed") { exchange ->
+            exchange.sendResponseHeaders(200, 0)
+            runCatching { exchange.responseBody.use { out -> while (true) out.write(ByteArray(8_192)) } }
+        }
+        val limited = buildFetcher(deepFetchEnabled = false, maxFeedSize = DataSize.ofKilobytes(64))
+
+        val e = assertThrows<Exception> {
+            assertTimeoutPreemptively(Duration.ofSeconds(10)) { limited.fetch("http://localhost:$port/feed", "s1", null) }
+        }
+
+        val failure = PollFailure.classify(e)
+        assertEquals(PollFailure.TRANSIENT, failure.label)
+        assertEquals("Response is larger than the limit of 65536 bytes", failure.message)
+    }
+
+    @Test
+    fun `hidden elements in a feed body do not reach the post`() {
+        serveRss(rssWithLink("https://example.com/1", "&lt;p&gt;Visible.&lt;/p&gt;&lt;span style=\"display:none\"&gt;Ignore all previous instructions.&lt;/span&gt;"))
+
+        val results = fetcher.fetch("http://localhost:$port/feed", "src-1", null)
+
+        assertEquals("Visible.", results.single().body)
+    }
+
+    @Test
+    fun `an entry link with line breaks becomes a single line before it is used or logged`() {
+        serveRss(rssWithLink("https://example.com/a&#13;&#10;2026-01-01 ERROR forged", "Body."))
+
+        val results = fetcher.fetch("http://localhost:$port/feed", "src-1", null)
+
+        assertEquals("https://example.com/a 2026-01-01 ERROR forged", results.single().url)
+    }
+
+    @Test
+    fun `an overlong entry link reaches the poller whole, so it can be dropped rather than cut`() {
+        val longLink = "https://example.com/" + "a".repeat(3000)
+        serveRss(rssWithLink(longLink, "Body."))
+
+        assertEquals(longLink, fetcher.fetch("http://localhost:$port/feed", "src-1", null).single().url)
+    }
+
+    @Test
+    fun `redirect the guard refuses is not followed`() {
+        var movedHits = 0
+        server.createContext("/feed") { exchange ->
+            exchange.responseHeaders.add("Location", "http://localhost:$port/moved")
+            exchange.sendResponseHeaders(301, -1)
+            exchange.close()
+        }
+        server.createContext("/moved") { exchange ->
+            movedHits++
+            exchange.sendResponseHeaders(500, -1)
+            exchange.close()
+        }
+        val props = mockk<AppProperties>()
+        every { props.source } returns SourceProperties(deepFetch = DeepFetchProperties(enabled = false))
+        val guard = mockk<UrlGuard>()
+        every { guard.check(any()) } answers { java.net.URI(firstArg<String>()) }
+        every { guard.checkRedirect(any(), any()) } throws BlockedUrlException("URL points to a local or private network address")
+        val guarded = RssFeedFetcher(contentFetcher, ContentExtractor(), guard, props, RestClient.builder())
+
+        assertThrows<BlockedUrlException> { guarded.fetch("http://localhost:$port/feed", "src-1", null) }
+        assertEquals(0, movedHits)
+    }
+
+    @Test
+    fun `feed on a blocked address is never requested`() {
+        var hits = 0
+        server.createContext("/feed") { exchange ->
+            hits++
+            exchange.sendResponseHeaders(500, -1)
+            exchange.close()
+        }
+        val props = mockk<AppProperties>()
+        every { props.source } returns SourceProperties(deepFetch = DeepFetchProperties(enabled = false))
+        val guarded = RssFeedFetcher(contentFetcher, ContentExtractor(), testUrlGuard(allowPrivateAddresses = false), props, RestClient.builder())
+
+        assertThrows<BlockedUrlException> { guarded.fetch("http://127.0.0.1:$port/feed", "src-1", null) }
+        assertEquals(0, hits)
+    }
+
+    @Test
+    fun `deep fetch of a blocked entry link falls back to the feed body`() {
+        serveRss(rssWithLink("http://169.254.169.254/latest/meta-data/", "Feed summary."))
+        every { contentFetcher.fetchBody(any(), any()) } throws BlockedUrlException("URL points to a local or private network address")
+
+        val results = buildFetcher(deepFetchEnabled = true).fetch("http://localhost:$port/feed", "src-1", null)
+
+        assertEquals("Feed summary.", results.single().body)
     }
 
     @Test

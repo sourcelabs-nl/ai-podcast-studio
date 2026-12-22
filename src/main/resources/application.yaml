@@ -296,6 +296,13 @@ app:
     poll-timeout: 10m
     # A fetch that fails on a dropped connection (reset, refused) is retried once after this delay.
     connection-retry-delay: 3s
+    # Fetching hosts on loopback, private or link-local addresses is refused (SSRF). Set to true only
+    # for a source on your own network.
+    allow-private-addresses: false
+    # Longest article body stored, in characters; longer bodies are truncated.
+    max-body-chars: 50000
+    # Largest feed response read; a larger one fails the poll.
+    max-feed-size: 20MB
     # Host-level circuit breaker settings live under resilience4j.circuitbreaker below.
   feed:
     base-url: http://localhost:8085

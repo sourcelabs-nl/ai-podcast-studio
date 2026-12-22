@@ -5,6 +5,18 @@ so recent activity reads with `grep "^## \[" knowledge/log*.md | head -10`. Past
 months move unchanged into `log-archive-YYYY-MM.md` once this file grows past a
 screen.
 
+## [2026-12-22] Record
+
+`security/attack-catalogue.md`: rows J1, H1 to H4, O1 and M6 fixed, J9 and M2 partly, each with the test that reproduces it. Open: prompt-level defences (P1, P4, P10 of the checklist), DNS rebinding, and the unauthenticated API on all interfaces. Prompt-level effects are still unmeasured: the injection probe has no completed run.
+
+## [2026-12-19] Record
+
+`security/attack-catalogue.md`: code and configuration review of every row. Proven: SSRF in all fetchers, hidden HTML and raw title and author in prompts, untagged reuse of stored recaps and labels, `javascript:` links in `sources.html`, an unauthenticated API bound to all interfaces, log injection, unchecked agent query text, and coding-agent permissions that let a downloaded script run. Not a problem: XXE (Rome rejects DOCTYPE), path traversal, FTS injection, deserialisation, key encryption, secrets in logs, feed XSS, dashboard `javascript:` links (React 19). Prompt-level effects still need probes.
+
+## [2026-12-19] Record
+
+`security/attack-catalogue.md`: new section and catalogue of 37 attacks (prompt injection, hidden input, memory and research-agent risks, output sinks, classic Java and application risks, development agents), each with its validation method, proof criterion and mitigation, mapped to the OWASP Top 10 for LLM Applications 2025. Survey result: no LLM call sends a system message or delimits untrusted content, and nothing strips invisible Unicode or caps body length. No attack has been run yet.
+
 ## [2026-12-16] Record
 
 `evals/general-purpose-agent-vs-pipeline.md`: framed as hypothesis H1 (a general-purpose harness with the right tools and context matches a custom system) against H0, with the jury criteria as the test. Verdict: neither rejected nor confirmed. The workflow nature of the pipeline no longer limits the claim, since a harness can generate or run a workflow, but that was not tested.

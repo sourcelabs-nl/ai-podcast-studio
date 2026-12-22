@@ -12,6 +12,12 @@ import java.net.UnknownHostException
 class PollFailureTest {
 
     @Test
+    fun `a blocked URL is classified as permanent`() {
+        val result = PollFailure.classify(BlockedUrlException("URL points to a local or private network address"))
+        assertInstanceOf(PollFailure.Permanent::class.java, result)
+    }
+
+    @Test
     fun `HTTP 404 is classified as permanent`() {
         val exception = HttpClientErrorException(HttpStatus.NOT_FOUND)
         assertInstanceOf(PollFailure.Permanent::class.java, PollFailure.classify(exception))

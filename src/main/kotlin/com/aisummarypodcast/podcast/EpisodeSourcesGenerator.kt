@@ -76,14 +76,14 @@ class EpisodeSourcesGenerator(private val appProperties: AppProperties) {
                             appendLine("<ul>")
                             currentTopic = topicLabel
                         }
-                        appendLine("<li><a href=\"${escapeHtml(article.url)}\">${escapeHtml(truncateTitle(article.title))}</a></li>")
+                        appendLine("<li>${articleLink(article)}</li>")
                     }
                     if (currentTopic != null) appendLine("</ul>")
                 } else {
                     appendLine("<h2>Sources</h2>")
                     appendLine("<ul>")
                     for (article in articles) {
-                        appendLine("<li><a href=\"${escapeHtml(article.url)}\">${escapeHtml(truncateTitle(article.title))}</a></li>")
+                        appendLine("<li>${articleLink(article)}</li>")
                     }
                     appendLine("</ul>")
                 }
@@ -126,6 +126,20 @@ class EpisodeSourcesGenerator(private val appProperties: AppProperties) {
             parts.add("<a href=\"${escapeHtml(audioFileName)}\">&#9654; Listen</a>")
         }
         return parts
+    }
+
+    /**
+     * The article's title, linked only when its URL is http or https. An article URL comes from a
+     * feed, so a `javascript:` or `data:` link would otherwise be published as a clickable link.
+     */
+    private fun articleLink(article: TopicGroupedArticle): String {
+        val title = escapeHtml(truncateTitle(article.title))
+        return if (isWebUrl(article.url)) "<a href=\"${escapeHtml(article.url.trim())}\">$title</a>" else title
+    }
+
+    private fun isWebUrl(url: String): Boolean {
+        val scheme = url.trim().substringBefore(':', missingDelimiterValue = "").lowercase()
+        return scheme == "http" || scheme == "https"
     }
 
     private fun truncateTitle(title: String): String {

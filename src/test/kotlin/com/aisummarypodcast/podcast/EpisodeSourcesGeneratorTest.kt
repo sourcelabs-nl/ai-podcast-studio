@@ -61,6 +61,28 @@ class EpisodeSourcesGeneratorTest {
     }
 
     @Test
+    fun `links only http and https article URLs`() {
+        val articles = listOf(
+            TopicGroupedArticle("Script link", "javascript:alert(1)", null, null),
+            TopicGroupedArticle("Data link", " DATA:text/html,<script>x</script>", null, null),
+            TopicGroupedArticle("Safe link", "https://example.com/safe", null, null),
+            TopicGroupedArticle("Grouped script link", "JavaScript:alert(2)", "Topic", 0)
+        )
+
+        val flat = Files.readString(generator.generate(episode, podcast, articles.take(3))!!)
+        val grouped = Files.readString(generator.generate(episode, podcast, articles.drop(3))!!)
+
+        listOf(flat, grouped).forEach { html ->
+            assertFalse(html.contains("javascript:", ignoreCase = true), html)
+            assertFalse(html.contains("data:text", ignoreCase = true), html)
+        }
+        assertTrue(flat.contains("<li>Script link</li>"))
+        assertTrue(flat.contains("<li>Data link</li>"))
+        assertTrue(flat.contains("<a href=\"https://example.com/safe\">Safe link</a>"))
+        assertTrue(grouped.contains("<li>Grouped script link</li>"))
+    }
+
+    @Test
     fun `generates flat list when no topic data`() {
         val articles = listOf(
             TopicGroupedArticle("Article One", "https://example.com/1", null, null),

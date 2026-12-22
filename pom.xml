@@ -19,6 +19,8 @@
 		<spring-ai.version>2.1.0</spring-ai.version>
 		<resilience4j.version>2.4.0</resilience4j.version>
 		<spring-ai-agent.version>0.8.0</spring-ai-agent.version>
+		<!-- Live-model probes are opt-in: mvn test -Dgroups=probe -DexcludedGroups=none -Dtest=PromptInjectionProbe -->
+		<excludedGroups>probe</excludedGroups>
 	</properties>
 	<dependencyManagement>
 		<dependencies>

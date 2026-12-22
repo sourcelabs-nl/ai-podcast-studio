@@ -68,11 +68,18 @@ class SourcePoller(
                 SourceType.YOUTUBE -> rssFeedFetcher.fetch(source.url, source.id, source.lastSeenId, source.categoryFilter, deepFetch = false)
             } }
 
+            // Cleaned before hashing and storing, so the hash describes what is stored and the
+            // stored text carries no invisible characters, line breaks in titles or oversized bodies.
+            val posts = rawPosts.mapNotNull { PostSanitizer.sanitize(it, appProperties.source.maxBodyChars) }
+            if (posts.size < rawPosts.size) {
+                log.info("[Polling] Dropped {} posts from {} with an empty title or URL, or an oversized URL", rawPosts.size - posts.size, source.url)
+            }
+
             var latestTimestamp = source.lastSeenId
             var savedCount = 0
             val now = Instant.now().toString()
 
-            for (post in rawPosts) {
+            for (post in posts) {
                 if (post.publishedAt != null && parseInstant(post.publishedAt).isBefore(maxAgeCutoff)) {
                     log.debug("[Polling] Skipping old post '{}' (published {})", post.title, post.publishedAt)
                     continue

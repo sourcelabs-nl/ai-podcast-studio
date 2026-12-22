@@ -10,6 +10,10 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.net.http.HttpTimeoutException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -119,15 +123,15 @@ class SourceService(
         } catch (e: IllegalArgumentException) {
             throw UnprocessableRequestException(e.message.orEmpty())
         } catch (e: Exception) {
+            // The exception text stays in the log: returned to the caller, it would tell whoever adds
+            // a source what an internal address answered.
+            log.warn("Validation of RSS source {} failed", url, e)
             val message = when {
                 e.message?.contains("Invalid XML", ignoreCase = true) == true ||
                     e.message?.contains("Content is not allowed in prolog", ignoreCase = true) == true ->
                     "URL does not appear to be a valid RSS/Atom feed"
-                e.message?.contains("UnknownHost", ignoreCase = true) == true ||
-                    e.message?.contains("Connection refused", ignoreCase = true) == true ||
-                    e.message?.contains("connect timed out", ignoreCase = true) == true ->
-                    "Could not reach URL: ${e.message}"
-                else -> "RSS feed at $url returned no content: ${e.message}"
+                isUnreachable(e) -> "Could not reach URL"
+                else -> "RSS feed at $url returned no content"
             }
             throw UnprocessableRequestException(message)
         }
@@ -144,9 +148,15 @@ class SourceService(
         } catch (e: IllegalArgumentException) {
             throw UnprocessableRequestException(e.message.orEmpty())
         } catch (e: Exception) {
-            throw UnprocessableRequestException("Could not fetch website at $url: ${e.message}")
+            log.warn("Validation of website source {} failed", url, e)
+            throw UnprocessableRequestException("Could not fetch website at $url")
         }
     }
+
+    /** Whether the failure is a host that does not resolve or does not answer, anywhere in the cause chain. */
+    private fun isUnreachable(e: Throwable): Boolean =
+        generateSequence(e) { it.cause.takeIf { cause -> cause !== it } }
+            .any { it is UnknownHostException || it is ConnectException || it is SocketTimeoutException || it is HttpTimeoutException }
 
     /**
      * Sources of a podcast, optionally narrowed to enabled or disabled ones. Filtering happens in

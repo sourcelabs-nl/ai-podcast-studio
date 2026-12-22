@@ -10,7 +10,7 @@ import java.net.InetSocketAddress
 
 class ArticleContentFetcherTest {
 
-    private val fetcher = ArticleContentFetcher(ContentExtractor())
+    private val fetcher = ArticleContentFetcher(ContentExtractor(), PageFetcher(testUrlGuard()))
     private lateinit var server: HttpServer
     private var port: Int = 0
 

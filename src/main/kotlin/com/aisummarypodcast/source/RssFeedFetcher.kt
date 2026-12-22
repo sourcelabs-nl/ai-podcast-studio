@@ -2,16 +2,17 @@ package com.aisummarypodcast.source
 
 import com.aisummarypodcast.config.AppProperties
 import com.aisummarypodcast.store.Post
+import com.aisummarypodcast.util.UntrustedText
 import com.rometools.rome.feed.synd.SyndFeed
 import com.rometools.rome.io.SyndFeedInput
 import com.rometools.rome.io.XmlReader
-import org.jsoup.Jsoup
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.time.Instant
@@ -19,26 +20,28 @@ import java.time.Instant
 @Component
 class RssFeedFetcher(
     private val articleContentFetcher: ArticleContentFetcher,
+    private val contentExtractor: ContentExtractor,
+    private val urlGuard: UrlGuard,
     private val appProperties: AppProperties,
     restClientBuilder: RestClient.Builder
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    // Redirects must be followed explicitly: the JDK HTTP client defaults to not following them,
-    // whereas the HttpURLConnection this fetcher used to go through did. Plenty of feeds sit behind
-    // a 301 (moved paths, http->https), and without this they fail on an empty body. NORMAL keeps
-    // the old behaviour of refusing an HTTPS->HTTP downgrade.
+    // Redirects are followed by [readFeed], not by the client: plenty of feeds sit behind a 301
+    // (moved paths, http->https), and every hop has to pass [UrlGuard] so a public feed cannot
+    // redirect to an internal address.
     // Replacing the request factory also drops the spring.http.client timeouts, so they are set here.
     private val restClient = restClientBuilder
         .requestFactory(
             JdkClientHttpRequestFactory(
                 HttpClient.newBuilder()
-                    .followRedirects(HttpClient.Redirect.NORMAL)
+                    .followRedirects(HttpClient.Redirect.NEVER)
                     .connectTimeout(appProperties.source.feedConnectTimeout)
                     .build()
             ).apply { setReadTimeout(appProperties.source.feedReadTimeout) }
         )
+        .requestInterceptor(ResponseSizeLimiter(appProperties.source.maxFeedSize.toBytes()))
         .build()
 
     fun fetch(url: String, sourceId: String, lastSeenId: String?, categoryFilter: String? = null, deepFetch: Boolean = true): List<Post> {
@@ -62,14 +65,19 @@ class RssFeedFetcher(
                 val rawBody = entry.contents.firstOrNull()?.value
                     ?: entry.description?.value
                     ?: return@mapNotNull null
-                val feedBody = Jsoup.parse(rawBody).text()
+                val feedBody = contentExtractor.visibleText(rawBody)
                 // Titles get the same markup stripping as the body: some feeds (Narro) embed HTML
                 // in <title>, and it would otherwise reach the article title and the LLM prompts.
-                val title = entry.title?.let { Jsoup.parse(it).text() }?.takeIf { it.isNotBlank() }
+                val title = entry.title?.let { contentExtractor.visibleText(it) }?.takeIf { it.isNotBlank() }
                     ?: deriveTitle(feedBody)
                     ?: return@mapNotNull null
                 val replyTitle = normalizeReplyTitle(title, rawBody)
-                val link = entry.link ?: entry.uri ?: return@mapNotNull null
+                // Single-line before it is fetched or logged: a line break in a link would otherwise
+                // forge a log line.
+                val link = (entry.link ?: entry.uri)
+                    ?.let { UntrustedText.url(it) }
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: return@mapNotNull null
                 val body = resolveBody(feedBody, link, deepFetch)
                 val publishedAt = (entry.publishedDate ?: entry.updatedDate)?.toInstant()?.toString()
                 val author = entry.author?.takeIf { it.isNotBlank() }
@@ -138,15 +146,24 @@ class RssFeedFetcher(
      * same charset detection (header, then XML declaration) it did over the URL connection.
      */
     private fun readFeed(url: String): SyndFeed {
-        val response = restClient.get()
-            .uri(URI(url))
-            .header(HttpHeaders.USER_AGENT, ArticleContentFetcher.USER_AGENT)
-            .retrieve()
-            .toEntity(ByteArray::class.java)
+        var current = urlGuard.check(url)
+        repeat(UrlGuard.MAX_REDIRECTS + 1) {
+            val response = restClient.get()
+                .uri(current)
+                .header(HttpHeaders.USER_AGENT, PageFetcher.USER_AGENT)
+                .retrieve()
+                .toEntity(ByteArray::class.java)
 
-        val body = response.body ?: ByteArray(0)
-        val contentType = response.headers.getFirst(HttpHeaders.CONTENT_TYPE)
-        return XmlReader(ByteArrayInputStream(body), contentType, true).use { SyndFeedInput().build(it) }
+            if (!response.statusCode.is3xxRedirection) {
+                val body = response.body ?: ByteArray(0)
+                val contentType = response.headers.getFirst(HttpHeaders.CONTENT_TYPE)
+                return XmlReader(ByteArrayInputStream(body), contentType, true).use { SyndFeedInput().build(it) }
+            }
+            val location = response.headers.getFirst(HttpHeaders.LOCATION)
+                ?: throw IOException("Redirect without a Location header from $current")
+            current = urlGuard.checkRedirect(current, location)
+        }
+        throw IOException("Too many redirects for $url")
     }
 
     /**

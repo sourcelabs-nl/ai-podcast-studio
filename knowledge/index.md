@@ -27,6 +27,7 @@ Nothing in the application reads this directory.
 - [`evals/`](evals/index.md): experiments and their conditions
 - [`models-and-apis/`](models-and-apis/index.md): measured behaviour of the models, SDKs and APIs we depend on
 - [`references/`](references/index.md): external material we learn from
+- [`security/`](security/index.md): attacks that could reach the app or its development agents, and which are proven
 
 [`log.md`](log.md) records what changed here and when, newest first. Past months
 move to `log-archive-YYYY-MM.md` unchanged once the current file gets long, so the

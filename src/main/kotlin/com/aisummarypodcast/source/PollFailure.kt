@@ -21,6 +21,7 @@ sealed class PollFailure(val message: String, val label: String) {
 
         fun classify(exception: Exception): PollFailure {
             return when (exception) {
+                is BlockedUrlException -> Permanent(exception.message.orEmpty())
                 is HttpClientErrorException -> classifyClientError(exception)
                 is HttpServerErrorException -> Transient("HTTP ${exception.statusCode.value()}")
                 is UnknownHostException -> Permanent("DNS resolution failed")
