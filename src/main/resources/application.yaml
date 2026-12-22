@@ -339,8 +339,9 @@ resilience4j:
         sliding-window-size: 3
         minimum-number-of-calls: 3
         failure-rate-threshold: 100
-        # A dead host is retried once a day, matching the per-source backoff ceiling.
-        wait-duration-in-open-state: 24h
+        # An open host gets one canary call every 5 minutes: a host that recovers is back within
+        # 5 minutes, and a dead one costs one call per 5 minutes.
+        wait-duration-in-open-state: 5m
         # The single half-open call is the canary that probes for recovery.
         permitted-number-of-calls-in-half-open-state: 1
         automatic-transition-from-open-to-half-open-enabled: true
